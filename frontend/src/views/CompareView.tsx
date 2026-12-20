@@ -14,6 +14,7 @@ import { fmt } from "../lib/format";
 import { seriesColor } from "../lib/palette";
 import type { CompareResult, Metrics, ParamValue } from "../lib/types";
 import { buildRequest, resolveParams, useApp } from "../store/app";
+import { PopOutButton } from "../components/windows/PopOutButton";
 
 interface RunSpec {
   id: number;
@@ -125,9 +126,12 @@ export function CompareView() {
           </>
         }
         actions={
-          <Button variant="primary" size="sm" icon={<Play className="h-3 w-3" fill="currentColor" />} loading={running} disabled={!runs.length || engine !== "online"} onClick={run}>
-            {t("compare.compare")}
-          </Button>
+          <>
+            <PopOutButton kind="compare" />
+            <Button variant="primary" size="sm" icon={<Play className="h-3 w-3" fill="currentColor" />} loading={running} disabled={!runs.length || engine !== "online"} onClick={run}>
+              {t("compare.compare")}
+            </Button>
+          </>
         }
         bodyClass="flex flex-col"
       >

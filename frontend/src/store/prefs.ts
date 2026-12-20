@@ -8,7 +8,7 @@ export type DateFormat = "iso" | "dmy" | "mdy";
 export type LayoutPreset = "standard" | "chart" | "tearsheet" | "compact";
 export type SeriesStyle = "candles" | "heikin" | "line" | "area";
 export type ScaleMode = "linear" | "log" | "percent";
-export type HotkeyAction = "run" | "palette" | "export" | "save" | "toggleSide" | "toggleBottom" | "fullscreen" | "shortcuts";
+export type HotkeyAction = "run" | "palette" | "export" | "save" | "toggleSide" | "toggleBottom" | "fullscreen" | "shortcuts" | "newWindow";
 
 export interface StudyConfig {
   type: string;
@@ -33,6 +33,7 @@ export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
   toggleBottom: "mod+j",
   fullscreen: "mod+shift+f",
   shortcuts: "shift+?",
+  newWindow: "mod+shift+n",
 };
 
 interface PrefsState {

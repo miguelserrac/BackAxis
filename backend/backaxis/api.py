@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import contextvars
 import platform
+import threading
 import time
+import uuid
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
@@ -41,6 +44,10 @@ from .schemas import (
     WatchlistRequest,
 )
 from .validation import monte_carlo, walk_forward
+
+#: Recent backtest results kept in memory so other windows (pop-out panels) can fetch
+#: a run by reference instead of receiving the full payload through the shell.
+RUN_CACHE_SIZE = 8
 
 ALLOWED_ORIGINS_REGEX = (
     r"^(tauri://localhost|https?://tauri\.localhost|https?://(localhost|127\.0\.0\.1)(:\d+)?)$"
@@ -138,9 +145,27 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         return results[:30]
 
     # ------------------------------------------------------------- backtests
+    runs: OrderedDict[str, dict] = OrderedDict()
+    runs_lock = threading.Lock()
+
     @app.post("/api/backtest")
     def backtest(req: BacktestRequest) -> dict:
-        return run_backtest(get_md(), req, get_store())
+        result = run_backtest(get_md(), req, get_store())
+        ref = uuid.uuid4().hex
+        result["run_ref"] = ref
+        with runs_lock:
+            runs[ref] = result
+            while len(runs) > RUN_CACHE_SIZE:
+                runs.popitem(last=False)
+        return result
+
+    @app.get("/api/runs/{ref}")
+    def get_run(ref: str) -> dict:
+        with runs_lock:
+            result = runs.get(ref)
+        if result is None:
+            raise HTTPException(status_code=404, detail=tr("Run not found"))
+        return result
 
     @app.post("/api/compare")
     def compare(req: CompareRequest) -> dict:

@@ -116,3 +116,21 @@ def test_pro_endpoints(client):
     assert client.post("/api/restore", json={"data": backup, "replace": True}).json()["watchlists"] == 1
     pf = client.post("/api/portfolio", json={"symbols": ["AAPL", "MSFT"], "start": "2016-01-01", "end": "2020-12-31", "benchmark": None}).json()
     assert len(pf["components"]) == 2
+
+
+def test_run_cache_by_reference(client):
+    """Pop-out windows fetch a run by reference instead of receiving the full payload."""
+    from backaxis.api import RUN_CACHE_SIZE
+
+    first = client.post("/api/backtest", json=BASE).json()
+    ref = first["run_ref"]
+    fetched = client.get(f"/api/runs/{ref}")
+    assert fetched.status_code == 200
+    assert fetched.json()["equity"] == first["equity"]
+    assert fetched.json()["run_ref"] == ref
+
+    # Only the most recent runs are kept.
+    for _ in range(RUN_CACHE_SIZE):
+        client.post("/api/backtest", json=BASE)
+    assert client.get(f"/api/runs/{ref}").status_code == 404
+    assert client.get("/api/runs/unknown", headers={"Accept-Language": "es"}).json()["detail"] == "Ejecución no encontrada"

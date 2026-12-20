@@ -11,6 +11,8 @@ import { fmt } from "../lib/format";
 import { saveTextFile } from "../lib/tauri";
 import type { BuilderCatalog, BuilderSpec, Comparator, CustomStrategy, Operand, Rule, RuleGroup, UserStrategiesInfo } from "../lib/types";
 import { useApp } from "../store/app";
+import { PopOutButton } from "../components/windows/PopOutButton";
+import { useDataVersion } from "../store/sync";
 
 type BlockKey = "long_entry" | "long_exit" | "short_entry" | "short_exit";
 const BLOCKS: BlockKey[] = ["long_entry", "long_exit", "short_entry", "short_exit"];
@@ -211,9 +213,11 @@ export function BuilderView() {
       /* engine offline */
     }
   }, []);
+  // Refetch when another window saves or deletes a custom strategy.
+  const strategiesVersion = useDataVersion("strategies");
   useEffect(() => {
     if (engine === "online") load();
-  }, [engine, load]);
+  }, [engine, load, strategiesVersion]);
 
   const open = (s: CustomStrategy) => {
     setSelected(s.id);
@@ -292,6 +296,7 @@ export function BuilderView() {
         title={<><Blocks className="h-4 w-4 text-ink-3" /> {t("builder.myStrategies")}</>}
         actions={
           <>
+            <PopOutButton kind="builder" />
             <IconButton label={t("builder.import")} onClick={() => fileRef.current?.click()}>
               <Upload className="h-3.5 w-3.5" />
             </IconButton>

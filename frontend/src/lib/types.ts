@@ -241,6 +241,8 @@ export interface GuardWarning {
 }
 
 export interface BacktestResult {
+  /** Reference to this run in the engine's recent-runs cache (used by pop-out windows). */
+  run_ref?: string;
   candles: { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] };
   position: number[];
   profile: AssetProfile;

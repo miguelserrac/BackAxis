@@ -45,6 +45,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 - **Fluid motion:** staggered result choreography, count-up KPIs, shared sliding indicators on navigation, tabs and selectors, and spring-based panels, all GPU-friendly (`transform`/`opacity`) and respecting the OS "reduce motion" setting.
 - **Strategy lab:** compare up to 12 strategies or assets side by side, and run multi-core **grid-search optimization** with an interactive Sharpe/return **heatmap**.
 - **Workspace that adapts to you:** resizable panels, chart full-screen, layout presets, Candles/Heikin-Ashi/Line/Area, Linear/Log/% scales, on-the-fly studies and oscillator panes, trade lines with SL/TP levels, configurable trade-log columns, density, currency/date/decimal formats, rebindable shortcuts, experiment snapshots with tags and notes, watchlists, HTML/PDF tearsheet export and full backup/restore.
+- **Multi-window, multi-monitor.** Open independent workspaces (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), each with its own ticker, strategy, results and view, so you can study `BTC/USDT` on one screen and optimize `SPY` on another. Pop out the chart, trade log, metrics, tearsheet, MAE/MFE, Monte Carlo, Compare, Optimize, Portfolio or Builder into their own windows, pin them *always on top* and dock them back with one click. Pop-outs follow their workspace live (runs, parameters, loading state), and clicking a trade in a popped-out trade log zooms the chart wherever it is. Language, theme, accent, density, formats, watchlists and cache changes sync across every window, and window positions are restored only onto monitors that are still connected.
 - **Native, light and self-updating.** A Tauri v2 (Rust) shell with a small memory footprint and signed in-app updates from GitHub Releases (stable or pre-release channel). The Python engine runs as a managed background sidecar that starts with the app and is always shut down with it.
 
 ## Modules
@@ -80,6 +81,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save snapshot |
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>Ctrl</kbd>+<kbd>J</kbd> | Toggle parameter panel / bottom panel |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Full-screen chart |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | New independent workspace window |
 | <kbd>?</kbd> | Shortcuts (all main shortcuts can be reassigned) |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>7</kbd> | Switch module |
 
@@ -88,8 +90,8 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 ```mermaid
 flowchart LR
     subgraph Shell["Tauri v2 shell (Rust)"]
-        W[Native window<br/>WebView2]
-        L[Sidecar lifecycle<br/>free port · data dir · kill on exit]
+        W[Workspace & pop-out windows<br/>WebView2]
+        L[Sidecar lifecycle<br/>one engine for all windows]
         D[Native dialogs<br/>CSV export]
     end
     subgraph UI["Frontend (React + Vite + TS + Tailwind)"]
@@ -116,7 +118,8 @@ flowchart LR
     DATA --> YF & CX
 ```
 
-- **`src-tauri/`**: the Rust shell. It picks a free localhost port, launches the engine with the per-user data directory and its own PID, exposes the engine URL and a native "Save as…" dialog to the UI, and kills the engine on exit. The engine also watches the parent PID, so it never outlives a crashed shell.
+- **`src-tauri/`**: the Rust shell. It picks a free localhost port, launches the engine with the per-user data directory and its own PID, exposes the engine URL (`get_backend_info`) and a native "Save as…" dialog to the UI, and kills the engine on exit. The engine also watches the parent PID, so it never outlives a crashed shell.
+- **Windows (`src-tauri/src/windows.rs`)**: `main` and `workspace-*` are full workspaces; `panel-*` are pop-outs of one panel. Every window talks to the same engine, so opening windows never starts another engine or another SQLite connection pool. Closing a pop-out docks it back; closing a workspace closes its pop-outs; closing the **last** workspace (or *Quit*) closes everything and stops the engine. Geometry and *always on top* are remembered per window type in `windows.json` and validated against the connected monitors before they are restored. In the UI, windows talk over a `BroadcastChannel` (full results, in-process) with Tauri events as a fallback that only carries references; a pop-out can then fetch the run from the engine's recent-runs cache (`GET /api/runs/{ref}`).
 - **`backend/`**: the quantitative engine. Indicators and signals are fully vectorized. The simulator iterates over *trades* rather than bars, resolving each trade window with numpy searches, and builds the equity curve with array operations. Grid searches ship the data to every worker once (pool initializer) and evaluate combinations across all cores.
 - **`frontend/`**: the workspace UI. Charts are imperatively managed (no React re-render on crosshair moves), long trade logs are virtualized with `@tanstack/react-virtual`, state lives in selector-based Zustand stores to avoid unnecessary renders, translations live in typed dictionaries (`frontend/src/i18n/en.ts`, `es.ts`; a missing Spanish key is a compile error), and accent colors are CSS variables derived at runtime (`frontend/src/lib/appearance.ts`). Animations use `motion` (Framer Motion).
 

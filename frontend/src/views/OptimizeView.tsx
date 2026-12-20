@@ -12,6 +12,7 @@ import { api } from "../lib/api";
 import { fmt } from "../lib/format";
 import type { CellMetrics, GridAxis, OptimizeCell, OptimizeResult, WalkForwardResult } from "../lib/types";
 import { buildRequest, useApp } from "../store/app";
+import { PopOutButton } from "../components/windows/PopOutButton";
 
 const METRICS: { value: keyof CellMetrics; f: (v: number | null) => string; diverging: boolean }[] = [
   { value: "sharpe", f: (v) => fmt.num(v), diverging: true },
@@ -284,6 +285,7 @@ export function OptimizeView() {
     <div className="flex min-h-0 min-w-0 flex-1 gap-2.5 p-2.5">
       <Card
         className="w-[300px] shrink-0"
+        actions={<PopOutButton kind="optimize" />}
         title={
           <>
             {mode === "grid" ? <Grid3x3 className="h-4 w-4 text-ink-3" /> : <Route className="h-4 w-4 text-ink-3" />} {t(`optimizePro.modes.${mode}`)}

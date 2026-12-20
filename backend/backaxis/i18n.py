@@ -95,6 +95,7 @@ ES: dict[str, str] = {
     "Dual Momentum": "Momentum dual",
     # api
     "Backtest not found": "Backtest no encontrado",
+    "Run not found": "Ejecución no encontrada",
 }
 
 CATALOG = {"es": ES}

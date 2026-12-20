@@ -1,4 +1,5 @@
 import { i18n, useI18n } from "../i18n";
+import { notifyData, type DataTopic } from "../store/sync";
 import { getBackendUrl } from "./tauri";
 import type {
   AssetProfile,
@@ -76,6 +77,13 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
 
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) });
 
+/** Mutations of shared engine data notify the other windows once they succeed. */
+const notifying = <T>(p: Promise<T>, ...topics: DataTopic[]): Promise<T> =>
+  p.then((r) => {
+    notifyData(...topics);
+    return r;
+  });
+
 export const api = {
   baseUrl: base,
   health: () =>
@@ -85,28 +93,35 @@ export const api = {
   strategies: () => request<StrategyInfo[]>("/api/strategies"),
   searchSymbols: (q: string, signal?: AbortSignal) =>
     request<SymbolHit[]>(`/api/symbols/search?q=${encodeURIComponent(q)}`, { signal, timeoutMs: 8000 }),
-  backtest: (req: BacktestRequest) => post<BacktestResult>("/api/backtest", req),
+  backtest: (req: BacktestRequest) => notifying(post<BacktestResult>("/api/backtest", req), "cache"),
+  run: (ref: string) => request<BacktestResult>(`/api/runs/${encodeURIComponent(ref)}`, { timeoutMs: 20_000 }),
   compare: (runs: BacktestRequest[]) => post<CompareResult>("/api/compare", { runs }),
   optimize: (base: BacktestRequest, x: GridAxis, y: GridAxis | null, metric: string) =>
     post<OptimizeResult>("/api/optimize", { base, x, y, metric }),
   cache: () => request<{ series: CachedSeries[]; db_size_bytes: number; db_path: string }>("/api/cache"),
-  refreshSeries: (symbol: string, timeframe: string) => post<{ rows: number }>("/api/cache/refresh", { symbol, timeframe }),
+  refreshSeries: (symbol: string, timeframe: string) => notifying(post<{ rows: number }>("/api/cache/refresh", { symbol, timeframe }), "cache"),
   deleteSeries: (symbol: string, timeframe?: string) =>
-    request<{ deleted_rows: number }>(
-      `/api/cache/series?symbol=${encodeURIComponent(symbol)}${timeframe ? `&timeframe=${timeframe}` : ""}`,
-      { method: "DELETE" },
+    notifying(
+      request<{ deleted_rows: number }>(
+        `/api/cache/series?symbol=${encodeURIComponent(symbol)}${timeframe ? `&timeframe=${timeframe}` : ""}`,
+        { method: "DELETE" },
+      ),
+      "cache",
     ),
-  clearCache: () => request<{ ok: boolean }>("/api/cache", { method: "DELETE" }),
+  clearCache: () => notifying(request<{ ok: boolean }>("/api/cache", { method: "DELETE" }), "cache"),
   importCsv: (name: string, content: string) =>
-    post<{ symbol: string; timeframe: string; rows: number; start: string; end: string }>("/api/import/csv", {
-      name,
-      content,
-    }),
+    notifying(
+      post<{ symbol: string; timeframe: string; rows: number; start: string; end: string }>("/api/import/csv", {
+        name,
+        content,
+      }),
+      "cache",
+    ),
   savedBacktests: (withCurve = false) => request<SavedBacktest[]>(`/api/backtests${withCurve ? "?with_curve=true" : ""}`),
   saveBacktest: (name: string, req: BacktestRequest, summary: Record<string, unknown>, tags: string[] = [], notes = "", curve: [number, number][] = []) =>
-    post<{ id: number }>("/api/backtests", { name, request: req, summary, tags, notes, curve }),
+    notifying(post<{ id: number }>("/api/backtests", { name, request: req, summary, tags, notes, curve }), "snapshots"),
   updateBacktest: (id: number, patch: { name?: string; tags?: string[]; notes?: string }) =>
-    request<{ ok: boolean }>(`/api/backtests/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    notifying(request<{ ok: boolean }>(`/api/backtests/${id}`, { method: "PATCH", body: JSON.stringify(patch) }), "snapshots"),
   walkForward: (base: BacktestRequest, x: GridAxis, y: GridAxis | null, metric: string, folds: number, train_ratio: number, mode: "rolling" | "anchored") =>
     post<WalkForwardResult>("/api/walkforward", { base, x, y, metric, folds, train_ratio, mode }),
   monteCarlo: (base: BacktestRequest, iterations: number, method: string, ruin_threshold_pct: number) =>
@@ -118,23 +133,30 @@ export const api = {
   builderCatalog: () => request<BuilderCatalog>("/api/builder/catalog"),
   validateSpec: (spec: BuilderSpec) => post<{ ok: boolean; spec: BuilderSpec }>("/api/builder/validate", spec),
   customStrategies: () => request<CustomStrategy[]>("/api/custom-strategies"),
-  createCustomStrategy: (name: string, spec: BuilderSpec) => post<{ id: number }>("/api/custom-strategies", { name, spec }),
+  createCustomStrategy: (name: string, spec: BuilderSpec) => notifying(post<{ id: number }>("/api/custom-strategies", { name, spec }), "strategies"),
   updateCustomStrategy: (id: number, name: string, spec: BuilderSpec) =>
-    request<{ id: number }>(`/api/custom-strategies/${id}`, { method: "PUT", body: JSON.stringify({ name, spec }) }),
-  deleteCustomStrategy: (id: number) => request<{ ok: boolean }>(`/api/custom-strategies/${id}`, { method: "DELETE" }),
+    notifying(request<{ id: number }>(`/api/custom-strategies/${id}`, { method: "PUT", body: JSON.stringify({ name, spec }) }), "strategies"),
+  deleteCustomStrategy: (id: number) => notifying(request<{ ok: boolean }>(`/api/custom-strategies/${id}`, { method: "DELETE" }), "strategies"),
   userStrategies: () => request<UserStrategiesInfo>("/api/user-strategies"),
-  reloadUserStrategies: () => post<UserStrategiesInfo>("/api/user-strategies/reload", {}),
+  reloadUserStrategies: () => notifying(post<UserStrategiesInfo>("/api/user-strategies/reload", {}), "strategies"),
   watchlists: () => request<Watchlist[]>("/api/watchlists"),
   saveWatchlist: (name: string, symbols: string[], id?: number) =>
-    id ? request<{ id: number }>(`/api/watchlists/${id}`, { method: "PUT", body: JSON.stringify({ name, symbols }) }) : post<{ id: number }>("/api/watchlists", { name, symbols }),
-  deleteWatchlist: (id: number) => request<{ ok: boolean }>(`/api/watchlists/${id}`, { method: "DELETE" }),
+    notifying(
+      id ? request<{ id: number }>(`/api/watchlists/${id}`, { method: "PUT", body: JSON.stringify({ name, symbols }) }) : post<{ id: number }>("/api/watchlists", { name, symbols }),
+      "watchlists",
+    ),
+  deleteWatchlist: (id: number) => notifying(request<{ ok: boolean }>(`/api/watchlists/${id}`, { method: "DELETE" }), "watchlists"),
   refreshWatchlist: (id: number, timeframe: string) =>
-    post<{ results: { symbol: string; ok: boolean; rows?: number; error?: string }[] }>(`/api/watchlists/${id}/refresh?timeframe=${timeframe}`, {}),
+    notifying(
+      post<{ results: { symbol: string; ok: boolean; rows?: number; error?: string }[] }>(`/api/watchlists/${id}/refresh?timeframe=${timeframe}`, {}),
+      "cache",
+    ),
   backup: () => request<Record<string, unknown>>("/api/backup"),
-  restore: (data: Record<string, unknown>, replace: boolean) => post<Record<string, number>>("/api/restore", { data, replace }),
-  deleteBacktest: (id: number) => request<{ ok: boolean }>(`/api/backtests/${id}`, { method: "DELETE" }),
+  restore: (data: Record<string, unknown>, replace: boolean) =>
+    notifying(post<Record<string, number>>("/api/restore", { data, replace }), "cache", "watchlists", "snapshots", "strategies", "settings"),
+  deleteBacktest: (id: number) => notifying(request<{ ok: boolean }>(`/api/backtests/${id}`, { method: "DELETE" }), "snapshots"),
   settings: () => request<Settings>("/api/settings"),
   updateSettings: (values: Partial<Settings>) =>
-    request<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(values) }),
-  resetSettings: () => post<Settings>("/api/settings/reset", {}),
+    notifying(request<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(values) }), "settings"),
+  resetSettings: () => notifying(post<Settings>("/api/settings/reset", {}), "settings"),
 };

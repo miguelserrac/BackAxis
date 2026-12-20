@@ -1,8 +1,9 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { i18n } from "../i18n";
 import { api } from "../lib/api";
 import { isoDate } from "../lib/format";
+import { seedKey, windowLabel, windowMode } from "../lib/windowing";
 import type {
   AssetProfile,
   BacktestRequest,
@@ -345,6 +346,62 @@ export function buildRequest(config: Config, strategies: StrategyInfo[], patch?:
 
 let toastId = 0;
 
+/** Theme mode shared by every window (each workspace keeps its own analysis state). */
+export const GLOBAL_THEME_KEY = "backaxis-theme";
+
+export function readGlobalTheme(): { themeMode: ThemeMode; theme: "light" | "dark" } | null {
+  try {
+    const raw = localStorage.getItem(GLOBAL_THEME_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { themeMode?: ThemeMode; theme?: "light" | "dark" };
+    if (v.themeMode !== "light" && v.themeMode !== "dark" && v.themeMode !== "system") return null;
+    return { themeMode: v.themeMode, theme: v.theme === "dark" ? "dark" : "light" };
+  } catch {
+    return null;
+  }
+}
+
+export function writeGlobalTheme(themeMode: ThemeMode, theme: "light" | "dark") {
+  try {
+    localStorage.setItem(GLOBAL_THEME_KEY, JSON.stringify({ themeMode, theme }));
+  } catch {
+    /* non-critical */
+  }
+}
+
+/**
+ * Additional workspace windows and pop-outs keep their analysis state per window
+ * (sessionStorage). On first load a new workspace starts from the copy its opener
+ * left under `seedKey(label)`, else from the saved main workspace.
+ */
+const windowStorage: StateStorage = {
+  getItem: (name) => {
+    const own = sessionStorage.getItem(name);
+    if (own !== null) return own;
+    const key = seedKey(windowLabel);
+    const seed = localStorage.getItem(key);
+    if (seed !== null) {
+      localStorage.removeItem(key);
+      return seed;
+    }
+    return localStorage.getItem(name);
+  },
+  setItem: (name, value) => sessionStorage.setItem(name, value),
+  removeItem: (name) => sessionStorage.removeItem(name),
+};
+
+const PERSIST_VERSION = 2;
+const partializeWorkspace = (s: AppState) => ({
+  config: s.config,
+  sideOpen: s.sideOpen,
+  bottomOpen: s.bottomOpen,
+  bottomHeight: s.bottomHeight,
+  bottomTab: s.bottomTab,
+  theme: s.theme,
+  themeMode: s.themeMode,
+  view: s.view,
+});
+
 export const useApp = create<AppState>()(
   persist(
     (set, get) => ({
@@ -459,26 +516,24 @@ export const useApp = create<AppState>()(
     }),
     {
       name: "backaxis-workspace",
-      version: 2,
+      version: PERSIST_VERSION,
+      storage: createJSONStorage(() => (windowMode === "main" ? localStorage : windowStorage)),
       migrate: (persisted) => persisted as AppState,
-      // New config keys get their defaults when an older workspace is loaded.
+      // New config keys get their defaults when an older workspace is loaded; the
+      // theme follows the value shared by all windows when there is one.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AppState>;
-        return { ...current, ...p, config: { ...defaultConfig, ...(p.config ?? {}) } };
+        return { ...current, ...p, ...(readGlobalTheme() ?? {}), config: { ...defaultConfig, ...(p.config ?? {}) } };
       },
-      partialize: (s) => ({
-        config: s.config,
-        sideOpen: s.sideOpen,
-        bottomOpen: s.bottomOpen,
-        bottomHeight: s.bottomHeight,
-        bottomTab: s.bottomTab,
-        theme: s.theme,
-        themeMode: s.themeMode,
-        view: s.view,
-      }),
+      partialize: partializeWorkspace,
       onRehydrateStorage: () => (state) => {
         if (state) document.documentElement.dataset.theme = state.theme;
       },
     },
   ),
 );
+
+/** Persisted form of this window's analysis state, used to seed a new workspace window. */
+export function workspaceSnapshot() {
+  return { state: partializeWorkspace(useApp.getState()), version: PERSIST_VERSION };
+}

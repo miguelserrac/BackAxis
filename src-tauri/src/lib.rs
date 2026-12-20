@@ -1,12 +1,14 @@
 //! BackAxis desktop shell.
 //!
 //! Responsibilities of the native layer:
-//! * own the application window and its lifecycle,
+//! * own the application windows and their lifecycle (see `windows`),
 //! * start the Python quantitative engine as a background sidecar on a free
 //!   localhost port, pass it the per-user data directory and its own PID,
-//! * expose the engine URL and native file dialogs to the UI,
-//! * terminate the engine cleanly when the app exits (the engine also watches the
-//!   parent PID, so it never outlives a crashed shell).
+//! * share that single engine with every window and expose native file dialogs,
+//! * terminate the engine cleanly when the last workspace window closes or the app
+//!   exits (the engine also watches the parent PID, so it never outlives a crashed shell).
+
+mod windows;
 
 use std::fs::{self, File, OpenOptions};
 use std::net::TcpListener;
@@ -20,6 +22,8 @@ use tauri::{AppHandle, Manager, RunEvent, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use windows::WindowRegistry;
+
 const ENGINE_NAME: &str = "backaxis-engine";
 const DEV_PORT: u16 = 8765;
 
@@ -28,14 +32,16 @@ const STABLE_ENDPOINT: &str = "https://github.com/miguelserrac/BackAxis/releases
 const PRERELEASE_ENDPOINT: &str =
     "https://github.com/miguelserrac/BackAxis/releases/download/updater-channel/prerelease.json";
 
-struct Engine {
+/// The one engine process shared by every window of the app.
+pub(crate) struct Engine {
     url: String,
+    port: u16,
     log_path: PathBuf,
     child: Mutex<Option<Child>>,
 }
 
 impl Engine {
-    fn stop(&self) {
+    pub(crate) fn stop(&self) {
         if let Ok(mut guard) = self.child.lock() {
             if let Some(mut child) = guard.take() {
                 let _ = child.kill();
@@ -116,7 +122,8 @@ fn start_engine(app: &AppHandle) -> Engine {
 
     // An externally managed engine (e.g. `python -m backaxis` in a terminal).
     if let Ok(url) = std::env::var("BACKAXIS_BACKEND_URL") {
-        return Engine { url, log_path, child: Mutex::new(None) };
+        let port = url.rsplit(':').next().and_then(|p| p.trim_end_matches('/').parse().ok()).unwrap_or(0);
+        return Engine { url, port, log_path, child: Mutex::new(None) };
     }
 
     let bundled = engine_executable(app).is_some();
@@ -155,12 +162,30 @@ fn start_engine(app: &AppHandle) -> Engine {
         }
     });
 
-    Engine { url, log_path, child: Mutex::new(child) }
+    Engine { url, port, log_path, child: Mutex::new(child) }
 }
 
 #[tauri::command]
 fn backend_url(engine: State<'_, Engine>) -> String {
     engine.url.clone()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BackendInfo {
+    url: String,
+    port: u16,
+    /// Reserved for an authenticated engine; the local engine currently needs none.
+    token: Option<String>,
+    /// False when the engine is managed outside the app (BACKAXIS_BACKEND_URL).
+    managed: bool,
+}
+
+/// Connection details of the shared engine, for any window (including ones opened later).
+#[tauri::command]
+fn get_backend_info(engine: State<'_, Engine>) -> BackendInfo {
+    let managed = engine.child.lock().map(|c| c.is_some()).unwrap_or(false);
+    BackendInfo { url: engine.url.clone(), port: engine.port, token: None, managed }
 }
 
 #[tauri::command]
@@ -286,8 +311,13 @@ async fn install_update(pending: State<'_, PendingUpdate>, on_event: Channel<Dow
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
+            // A second launch focuses an existing workspace instead of starting another engine.
+            let target = app.get_webview_window(windows::MAIN_LABEL).or_else(|| {
+                app.webview_windows().into_iter().find(|(l, _)| windows::is_workspace(l)).map(|(_, w)| w)
+            });
+            if let Some(window) = target {
                 let _ = window.unminimize();
+                let _ = window.show();
                 let _ = window.set_focus();
             }
         }))
@@ -296,23 +326,39 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(PendingUpdate::default())
+        .manage(WindowRegistry::default())
         .setup(|app| {
             let engine = start_engine(app.handle());
             app.manage(engine);
+            app.state::<WindowRegistry>().load(app.handle());
+            windows::restore_main(app.handle());
             Ok(())
         })
+        .on_window_event(windows::on_window_event)
         .invoke_handler(tauri::generate_handler![
             backend_url,
+            get_backend_info,
             engine_log_path,
             save_text_file,
             check_update,
-            install_update
+            install_update,
+            windows::open_workspace_window,
+            windows::open_panel,
+            windows::close_panel,
+            windows::list_panels,
+            windows::focus_window,
+            windows::bring_all_to_front,
+            windows::set_always_on_top,
+            windows::quit_app
         ])
         .build(tauri::generate_context!())
         .expect("error while building BackAxis");
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            if let Some(registry) = handle.try_state::<WindowRegistry>() {
+                registry.save();
+            }
             if let Some(engine) = handle.try_state::<Engine>() {
                 engine.stop();
             }

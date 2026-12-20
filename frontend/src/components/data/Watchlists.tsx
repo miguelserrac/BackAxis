@@ -9,6 +9,7 @@ import { Button, IconButton, Spinner } from "../ui/Button";
 import { Label, TextInput } from "../ui/Field";
 import { Badge, EmptyState } from "../ui/Misc";
 import { Dialog } from "../ui/Overlay";
+import { useDataVersion } from "../../store/sync";
 
 export function Watchlists() {
   const { t } = useT();
@@ -18,9 +19,11 @@ export function Watchlists() {
   const timeframe = useApp((s) => s.config.timeframe);
 
   const load = useCallback(() => api.watchlists().then(setItems).catch(() => setItems([])), []);
+  // Refetch when another window edits the watchlists.
+  const version = useDataVersion("watchlists");
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, version]);
 
   const save = async () => {
     if (!editing) return;

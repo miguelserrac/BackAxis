@@ -9,6 +9,7 @@ import { useApp } from "../../store/app";
 import { Button, IconButton } from "../ui/Button";
 import { Segmented } from "../ui/Field";
 import { MenuItem, Popover } from "../ui/Overlay";
+import { WindowMenu } from "../windows/WindowMenu";
 import { SymbolPicker } from "./SymbolPicker";
 
 const PRESETS = [
@@ -151,6 +152,7 @@ export function Ribbon() {
             </>
           )}
         </Popover>
+        <WindowMenu />
         <IconButton label={theme === "light" ? t("ribbon.darkMode") : t("ribbon.lightMode")} onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
           {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
         </IconButton>

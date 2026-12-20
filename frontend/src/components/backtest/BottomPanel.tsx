@@ -1,19 +1,15 @@
 import { BarChart3, ChevronDown, ChevronUp, Dices, Download, Eraser, FileSpreadsheet, ListOrdered, ScatterChart, Scale, Terminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useRef } from "react";
+import { useRef } from "react";
 import { useT } from "../../i18n";
 import { useExport } from "../../hooks/useExport";
-import type { Trade } from "../../lib/types";
 import { useApp } from "../../store/app";
+import { useWindows } from "../../store/windows";
 import { IconButton } from "../ui/Button";
-import { EmptyState, Skeleton, Tabs } from "../ui/Misc";
-import { ComparisonTable } from "./ComparisonTable";
-import { ConsolePanel } from "./ConsolePanel";
-import { MaeMfe } from "./MaeMfe";
-import { MetricsPanel } from "./MetricsPanel";
-import { MonteCarloPanel } from "./MonteCarloPanel";
-import { Tearsheet } from "./Tearsheet";
-import { TradeLog } from "./TradeLog";
+import { Tabs } from "../ui/Misc";
+import { DetachedPlaceholder } from "../windows/DetachedPlaceholder";
+import { PopOutButton } from "../windows/PopOutButton";
+import { ResultPanel } from "./ResultPanel";
 
 export function BottomPanel() {
   const { t } = useT();
@@ -25,13 +21,13 @@ export function BottomPanel() {
   const setTab = useApp((s) => s.setBottomTab);
   const toggle = useApp((s) => s.toggleBottom);
   const setHeight = useApp((s) => s.setBottomHeight);
-  const focusTrade = useApp((s) => s.focusTrade);
-  const setFocusTrade = useApp((s) => s.setFocusTrade);
+  const detached = useWindows((s) => s.detached);
   const clearConsole = useApp((s) => s.clearConsole);
   const doExport = useExport();
   const drag = useRef<{ y: number; h: number } | null>(null);
 
-  const onSelect = useCallback((t: Trade) => setFocusTrade(t.id), [setFocusTrade]);
+  // Every tab but the console can live in its own window.
+  const detachedKind = tab === "log" ? null : tab;
 
   const startDrag = (e: React.PointerEvent) => {
     drag.current = { y: e.clientY, h: height };
@@ -46,8 +42,6 @@ export function BottomPanel() {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
-
-  const intraday = !!result && result.request.timeframe !== "1d" && result.request.timeframe !== "1wk";
 
   return (
     <motion.div
@@ -76,6 +70,7 @@ export function BottomPanel() {
                 <Download className="h-3.5 w-3.5" />
               </IconButton>
             )}
+            {detachedKind && open && <PopOutButton kind={detachedKind} />}
             {tab === "log" && (
               <IconButton label={t("bottom.clearLog")} onClick={clearConsole}>
                 <Eraser className="h-3.5 w-3.5" />
@@ -98,28 +93,10 @@ export function BottomPanel() {
               transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               className="h-full"
             >
-              {tab === "log" ? (
-                <ConsolePanel />
-              ) : tab === "montecarlo" ? (
-                <MonteCarloPanel />
-              ) : running ? (
-                <div className="space-y-2 p-3">
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <Skeleton key={i} className="h-5" />
-                  ))}
-                </div>
-              ) : !result ? (
-                <EmptyState icon={<ListOrdered className="h-5 w-5" />} title={t("bottom.emptyTitle")} body={t("bottom.emptyBody")} />
-              ) : tab === "trades" ? (
-                <TradeLog trades={result.trades} intraday={intraday} onSelect={onSelect} selected={focusTrade} />
-              ) : tab === "metrics" ? (
-                <MetricsPanel result={result} />
-              ) : tab === "tearsheet" ? (
-                <Tearsheet result={result} />
-              ) : tab === "mae" ? (
-                <MaeMfe result={result} />
+              {detachedKind && detached[detachedKind] ? (
+                <DetachedPlaceholder kind={detachedKind} compact className="h-full" />
               ) : (
-                <ComparisonTable m={result.metrics} />
+                <ResultPanel tab={tab} />
               )}
             </motion.div>
           </AnimatePresence>

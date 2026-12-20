@@ -415,6 +415,7 @@ export const enPro = {
       toggleBottom: "Toggle bottom dock",
       fullscreen: "Full-screen chart",
       shortcuts: "Show shortcuts",
+      newWindow: "New window",
     } as Record<string, string>,
     press: "Press keys…",
     rebind: "Click a shortcut to reassign it. Esc cancels.",

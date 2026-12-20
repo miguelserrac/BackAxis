@@ -15,6 +15,7 @@ import { fmt } from "../lib/format";
 import { seriesColor } from "../lib/palette";
 import type { PortfolioRequest, PortfolioResult } from "../lib/types";
 import { useApp } from "../store/app";
+import { PopOutButton } from "../components/windows/PopOutButton";
 
 interface Asset {
   id: number;
@@ -131,9 +132,12 @@ export function PortfolioView() {
           </>
         }
         actions={
-          <Button size="sm" variant="primary" icon={<Play className="h-3 w-3" fill="currentColor" />} loading={s.running} disabled={engine !== "online" || s.assets.length === 0} onClick={run}>
-            {t("portfolio.run")}
-          </Button>
+          <>
+            <PopOutButton kind="portfolio" />
+            <Button size="sm" variant="primary" icon={<Play className="h-3 w-3" fill="currentColor" />} loading={s.running} disabled={engine !== "online" || s.assets.length === 0} onClick={run}>
+              {t("portfolio.run")}
+            </Button>
+          </>
         }
         bodyClass="flex flex-col"
       >

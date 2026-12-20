@@ -1,4 +1,5 @@
 import { enPro } from "./en_pro";
+import { enWindows } from "./en_windows";
 
 /** English dictionary: the source of truth for every translation key. */
 const enBase = {
@@ -563,8 +564,9 @@ const enBase = {
   },
 };
 
-export const en = { ...enBase, ...enPro };
+export const en = { ...enBase, ...enPro, ...enWindows };
 
 type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 export type Dictionary = Widen<typeof en>;
 export type DictionaryPro = Widen<typeof enPro>;
+export type DictionaryWindows = Widen<typeof enWindows>;

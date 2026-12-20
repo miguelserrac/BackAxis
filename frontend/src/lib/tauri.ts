@@ -8,12 +8,24 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return invoke<T>(cmd, args);
 }
 
+export interface BackendInfo {
+  url: string;
+  port: number;
+  token: string | null;
+  managed: boolean;
+}
+
+/** URL of the single engine shared by every window of the app. */
 export async function getBackendUrl(): Promise<string> {
   if (isTauri()) {
     try {
-      return await invoke<string>("backend_url");
+      return (await invoke<BackendInfo>("get_backend_info")).url;
     } catch {
-      /* fall through to the dev default */
+      try {
+        return await invoke<string>("backend_url");
+      } catch {
+        /* fall through to the dev default */
+      }
     }
   }
   return (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8765";

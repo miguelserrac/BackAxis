@@ -1,0 +1,43 @@
+import type { DictionaryWindows } from "./en";
+
+/** Textos en español (castellano) del soporte multiventana. */
+export const esWindows: DictionaryWindows = {
+  windows: {
+    menu: "Ventanas",
+    group: "Ventanas",
+    newWindow: "Nueva ventana",
+    newWindowHint: "Espacio de trabajo independiente sobre el mismo motor",
+    bringToFront: "Traer todas las ventanas al frente",
+    popOut: "Desacoplar",
+    popOutPanel: "Desacoplar: {panel}",
+    popOutTooltip: "Abrir {panel} en una ventana independiente",
+    detachedTitle: "{panel} está abierto en una ventana independiente",
+    detachedBody: "Se mantiene sincronizado con este espacio de trabajo. Vuelve a acoplarlo para traerlo aquí.",
+    focus: "Enfocar",
+    dock: "Volver a acoplar",
+    dockTooltip: "Cerrar esta ventana y devolver el panel a su espacio de trabajo",
+    pin: "Mantener siempre visible",
+    unpin: "Dejar de mantener visible",
+    pinned: "Siempre visible",
+    linking: "Conectando con el espacio de trabajo…",
+    linkedTo: "Vinculado a la {window}",
+    mainWindow: "ventana principal",
+    workspaceWindow: "ventana de trabajo",
+    quit: "Salir de BackAxis",
+    quitHint: "Cierra todas las ventanas y detiene el motor",
+    failed: "No se pudo abrir la ventana",
+    panels: {
+      chart: "Gráfico",
+      trades: "Registro de operaciones",
+      metrics: "Métricas",
+      tearsheet: "Tearsheet",
+      mae: "MAE / MFE",
+      montecarlo: "Monte Carlo",
+      comparison: "Estrategia vs B&H",
+      compare: "Comparar",
+      optimize: "Optimizar",
+      portfolio: "Cartera",
+      builder: "Constructor de estrategias",
+    },
+  },
+};

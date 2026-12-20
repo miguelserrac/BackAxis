@@ -1,18 +1,25 @@
 import clsx from "clsx";
-import { Blocks, Database, Download, GitCompareArrows, Grid3x3, Keyboard, LayoutDashboard, ListChecks, Maximize2, Moon, PieChart, Play, RefreshCw, Search, Settings } from "lucide-react";
+import { AppWindow, Blocks, Database, Layers2, LogOut, Download, GitCompareArrows, Grid3x3, Keyboard, LayoutDashboard, ListChecks, Maximize2, Moon, PieChart, Play, RefreshCw, Search, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useExport } from "../../hooks/useExport";
+import { prettyCombo } from "../../hooks/useHotkeys";
 import { useSymbolSearch } from "../../hooks/useSymbolSearch";
 import { i18n, useT } from "../../i18n";
 import { api } from "../../lib/api";
 import type { Watchlist } from "../../lib/types";
+import { bringAllWindowsToFront, focusPanel, newWorkspaceWindow, popOut, quitBackAxis } from "../../lib/windowActions";
+import { multiWindow } from "../../lib/windowing";
+import { usePrefs } from "../../store/prefs";
+import { useSync } from "../../store/sync";
+import { useWindows } from "../../store/windows";
+import { PANEL_KINDS, PANELS } from "../windows/panels";
 import { useApp } from "../../store/app";
 import { symbolIcon } from "./SymbolPicker";
 
 interface Item {
   id: string;
-  group: "symbols" | "watchlists" | "actions";
+  group: "symbols" | "watchlists" | "actions" | "windows";
   title: string;
   subtitle?: string;
   icon: ReactNode;
@@ -29,11 +36,14 @@ export function CommandPalette() {
   const listRef = useRef<HTMLDivElement>(null);
   const { hits, loading } = useSymbolSearch(q, open);
   const doExport = useExport();
-  const { t, symbolType } = useT();
+  const { t, tx, symbolType } = useT();
   const [watchlists, setWatchlists] = useState<Watchlist[]>([]);
+  const watchVersion = useSync((s) => s.versions.watchlists);
+  const newWindowCombo = usePrefs((s) => s.hotkeys.newWindow);
+  const detached = useWindows((s) => s.detached);
   useEffect(() => {
     if (open) api.watchlists().then(setWatchlists).catch(() => setWatchlists([]));
-  }, [open]);
+  }, [open, watchVersion]);
 
   useEffect(() => {
     if (open) {
@@ -74,7 +84,9 @@ export function CommandPalette() {
         st.setConfig({ symbol: h.symbol });
       },
     }));
-    if (ql && !hits.some((h) => h.symbol.toLowerCase() === ql)) {
+    // Tickers never contain spaces: a multi-word query is a command search.
+    const commandQuery = /\s/.test(q.trim());
+    if (ql && !commandQuery && !hits.some((h) => h.symbol.toLowerCase() === ql)) {
       symbolItems.unshift({
         id: "sym-raw",
         group: "symbols",
@@ -108,9 +120,27 @@ export function CommandPalette() {
         });
       }
     }
+    const windowItems: Item[] = multiWindow
+      ? [
+          { id: "w-new", group: "windows", title: t("windows.newWindow"), subtitle: t("windows.newWindowHint"), icon: <AppWindow className="h-3.5 w-3.5" />, hint: prettyCombo(newWindowCombo), run: () => (close(), void newWorkspaceWindow()) },
+          { id: "w-front", group: "windows", title: t("windows.bringToFront"), icon: <Layers2 className="h-3.5 w-3.5" />, run: () => (close(), void bringAllWindowsToFront()) },
+          ...PANEL_KINDS.map((kind): Item => {
+            const Icon = PANELS[kind].icon;
+            const name = tx(`windows.panels.${kind}`, kind);
+            return detached[kind]
+              ? { id: `w-focus-${kind}`, group: "windows", title: `${t("windows.focus")}: ${name}`, icon: <Icon className="h-3.5 w-3.5" />, run: () => (close(), void focusPanel(kind)) }
+              : { id: `w-pop-${kind}`, group: "windows", title: t("windows.popOutPanel", { panel: name }), icon: <Icon className="h-3.5 w-3.5" />, run: () => (close(), void popOut(kind)) };
+          }),
+          { id: "w-quit", group: "windows", title: t("windows.quit"), subtitle: t("windows.quitHint"), icon: <LogOut className="h-3.5 w-3.5" />, run: () => (close(), void quitBackAxis()) },
+        ]
+      : [];
     const filteredActions = actions.filter((a) => !ql || a.title.toLowerCase().includes(ql));
-    return [...symbolItems, ...watchItems.slice(0, 24), ...filteredActions];
-  }, [hits, q, setOpen, doExport, t, symbolType, watchlists]);
+    // Window entries also match the keywords "window"/"ventana" (e.g. typing "vent" lists them all).
+    const keyword = ql.length >= 3 && ["window", "ventana"].some((k) => k.startsWith(ql));
+    const filteredWindows = ql ? windowItems.filter((a) => keyword || a.title.toLowerCase().includes(ql)) : windowItems.slice(0, 2);
+    const commands = [...filteredActions, ...filteredWindows];
+    return commandQuery && commands.length ? [...commands, ...symbolItems, ...watchItems.slice(0, 24)] : [...symbolItems, ...watchItems.slice(0, 24), ...commands];
+  }, [hits, q, setOpen, doExport, t, tx, symbolType, watchlists, detached, newWindowCombo]);
 
   useEffect(() => setActive(0), [items.length]);
   useEffect(() => {
@@ -171,7 +201,7 @@ export function CommandPalette() {
                 lastGroup = it.group;
                 return (
                   <motion.div key={it.id} initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 12) * 0.015, duration: 0.18 }}>
-                    {header && <div className="eyebrow px-2 pt-2 pb-1 font-semibold">{header === "watchlists" ? t("palettePro.watchlists") : t(`palette.${header}`)}</div>}
+                    {header && <div className="eyebrow px-2 pt-2 pb-1 font-semibold">{header === "watchlists" ? t("palettePro.watchlists") : header === "windows" ? t("windows.group") : t(`palette.${header}`)}</div>}
                     <button
                       data-idx={i}
                       onMouseEnter={() => setActive(i)}

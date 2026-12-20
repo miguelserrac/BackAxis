@@ -9,6 +9,9 @@ import { SidePanel } from "./components/layout/SidePanel";
 import { StatusBar } from "./components/layout/StatusBar";
 import { Toaster } from "./components/layout/Toaster";
 import { UpdateBanner } from "./components/layout/UpdateBanner";
+import { DetachedPlaceholder } from "./components/windows/DetachedPlaceholder";
+import { PanelWindow } from "./components/windows/PanelWindow";
+import { isPanelKind, panelForView } from "./components/windows/panels";
 import { useBootstrap } from "./hooks/useBootstrap";
 import { useExport } from "./hooks/useExport";
 import { useHotkeys } from "./hooks/useHotkeys";
@@ -17,9 +20,12 @@ import { api } from "./lib/api";
 import { applyAccent, useAppearance } from "./lib/appearance";
 import { setFormatContext } from "./lib/format";
 import { isTauri } from "./lib/tauri";
+import { newWorkspaceWindow, panelTitle, workspaceTitle } from "./lib/windowActions";
+import { panelParam, setWindowTitle, windowMode } from "./lib/windowing";
 import { useApp, type View } from "./store/app";
 import { usePrefs } from "./store/prefs";
 import { useUpdater } from "./store/updater";
+import { useWindows } from "./store/windows";
 import { BacktestView } from "./views/BacktestView";
 import { BuilderView } from "./views/BuilderView";
 import { CompareView } from "./views/CompareView";
@@ -137,7 +143,47 @@ function useAutoAsset() {
   }, [symbol, auto, engine]);
 }
 
+/** Keeps the native window title in step with the workspace (or pop-out) content. */
+function useWindowTitle() {
+  const view = useApp((s) => s.view);
+  const symbol = useApp((s) => s.result?.request.symbol ?? s.config.symbol);
+  const tf = useApp((s) => s.config.timeframe);
+  const lang = useI18n((s) => s.lang);
+  useEffect(() => {
+    void setWindowTitle(windowMode === "panel" && isPanelKind(panelParam) ? panelTitle(panelParam) : workspaceTitle());
+  }, [view, symbol, tf, lang]);
+}
+
+/** A pop-out window: one panel, linked to its parent workspace. */
+function PanelApp() {
+  useBootstrap();
+  useAppearanceSync();
+  useWindowTitle();
+  const lang = useI18n((s) => s.lang);
+  const hotkeys = usePrefs((s) => s.hotkeys);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  const st = () => useApp.getState();
+  useHotkeys({
+    [hotkeys.run]: () => st().runBacktest(),
+    [hotkeys.newWindow]: () => void newWorkspaceWindow(),
+    f5: () => st().runBacktest(),
+  });
+  if (!isPanelKind(panelParam)) return null;
+  return (
+    <MotionConfig reducedMotion="user">
+      <PanelWindow kind={panelParam} />
+      <Toaster />
+    </MotionConfig>
+  );
+}
+
 export default function App() {
+  return windowMode === "panel" ? <PanelApp /> : <WorkspaceApp />;
+}
+
+function WorkspaceApp() {
   useBootstrap();
   useAppearanceSync();
   useAutoAsset();
@@ -147,6 +193,9 @@ export default function App() {
   const hotkeys = usePrefs((s) => s.hotkeys);
   const fmtKey = usePrefs((s) => `${s.currency}|${s.dateFormat}|${s.decimals}`);
   const doExport = useExport();
+  const viewPanel = panelForView(view);
+  const viewDetached = useWindows((s) => (viewPanel ? !!s.detached[viewPanel] : false));
+  useWindowTitle();
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -154,7 +203,8 @@ export default function App() {
 
   useEffect(() => {
     const { autoCheck, check } = useUpdater.getState();
-    if (autoCheck && isTauri()) {
+    // Only the main window checks, so several workspaces never prompt twice.
+    if (autoCheck && isTauri() && windowMode === "main") {
       const id = setTimeout(() => check({ silent: true }), 4000);
       return () => clearTimeout(id);
     }
@@ -170,6 +220,7 @@ export default function App() {
     [hotkeys.toggleBottom]: () => st().toggleBottom(),
     [hotkeys.fullscreen]: () => st().setFullscreenChart(!st().fullscreenChart),
     [hotkeys.shortcuts]: () => st().setShortcutsOpen(true),
+    [hotkeys.newWindow]: () => void newWorkspaceWindow(),
     escape: () => st().fullscreenChart && st().setFullscreenChart(false),
     f5: () => st().runBacktest(),
     ...Object.fromEntries(VIEWS.map((v, i) => [`mod+${i + 1}`, () => st().setView(v)])),
@@ -189,14 +240,14 @@ export default function App() {
           <main className="relative flex min-h-0 min-w-0 flex-1">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
-                key={`${view}|${fmtKey}`}
+                key={`${view}|${fmtKey}|${viewDetached ? "d" : "a"}`}
                 className="flex min-h-0 min-w-0 flex-1"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               >
-                <ViewComponent />
+                {viewDetached && viewPanel ? <DetachedPlaceholder kind={viewPanel} className="m-2.5 flex-1" /> : <ViewComponent />}
               </motion.div>
             </AnimatePresence>
           </main>

@@ -2,12 +2,14 @@ import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { comboFromEvent, prettyCombo } from "../../hooks/useHotkeys";
 import { useT } from "../../i18n";
+import { multiWindow } from "../../lib/windowing";
 import { useApp } from "../../store/app";
 import { DEFAULT_HOTKEYS, usePrefs, type HotkeyAction } from "../../store/prefs";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Overlay";
 
-const ACTIONS = Object.keys(DEFAULT_HOTKEYS) as HotkeyAction[];
+// "New window" only exists in the desktop app.
+const ACTIONS = (Object.keys(DEFAULT_HOTKEYS) as HotkeyAction[]).filter((a) => multiWindow || a !== "newWindow");
 
 /** Shortcut reference (opened with "?") where every main shortcut can be reassigned. */
 export function ShortcutsDialog() {

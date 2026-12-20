@@ -10,6 +10,7 @@ import { api } from "../lib/api";
 import { fmt } from "../lib/format";
 import type { CachedSeries, SavedBacktest } from "../lib/types";
 import { useApp } from "../store/app";
+import { useDataVersion } from "../store/sync";
 
 export function DataView() {
   const { t } = useT();
@@ -30,9 +31,12 @@ export function DataView() {
     }
   }, [toast]);
 
+  // Refetch when another window changes the cache or the journal.
+  const cacheVersion = useDataVersion("cache");
+  const snapVersion = useDataVersion("snapshots");
   useEffect(() => {
     if (engine === "online") load();
-  }, [engine, load]);
+  }, [engine, load, cacheVersion, snapVersion]);
 
   const refresh = async (s: CachedSeries) => {
     setBusy(`${s.symbol}|${s.timeframe}`);

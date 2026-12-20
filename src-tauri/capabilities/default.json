@@ -1,13 +1,23 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the main BackAxis window",
+  "description": "Permissions for BackAxis workspace windows (main, workspace-*) and pop-out panels (panel-*). Windows are created by validated shell commands, never directly from the UI.",
   "windows": [
-    "main"
+    "main",
+    "workspace-*",
+    "panel-*"
   ],
   "permissions": [
     "core:default",
     "core:webview:allow-set-webview-zoom",
+    "core:window:allow-set-title",
+    "core:window:allow-set-focus",
+    "core:window:allow-show",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size",
+    "core:window:allow-close",
     "dialog:default",
     "opener:default",
     "updater:default",

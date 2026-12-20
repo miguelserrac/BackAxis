@@ -417,6 +417,7 @@ export const esPro: DictionaryPro = {
       toggleBottom: "Mostrar u ocultar el panel inferior",
       fullscreen: "Gráfico a pantalla completa",
       shortcuts: "Mostrar atajos",
+      newWindow: "Nueva ventana",
     },
     press: "Pulsa las teclas…",
     rebind: "Haz clic en un atajo para reasignarlo. Esc cancela.",

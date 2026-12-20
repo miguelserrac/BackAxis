@@ -22,7 +22,7 @@
         "center": true,
         "resizable": true,
         "dragDropEnabled": false,
-        "visible": true
+        "visible": false
       }
     ],
     "security": {
