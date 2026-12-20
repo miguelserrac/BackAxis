@@ -1,5 +1,6 @@
 import clsx from "clsx";
-import type { ReactNode } from "react";
+import { motion } from "motion/react";
+import { useId, type ReactNode } from "react";
 
 export function Skeleton({ className }: { className?: string }) {
   return <div className={clsx("skeleton", className)} />;
@@ -21,7 +22,7 @@ export function Section({
   return (
     <section className={clsx("border-b border-line px-3.5 py-3 last:border-b-0", className)}>
       <header className="mb-2.5 flex items-center justify-between">
-        <h3 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">
+        <h3 className="eyebrow flex items-center gap-1.5 font-semibold text-ink-2">
           {icon}
           {title}
         </h3>
@@ -37,20 +38,25 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
     neutral: "bg-surface-3 text-ink-2",
     pos: "bg-pos-soft text-pos",
     neg: "bg-neg-soft text-neg",
-    accent: "bg-accent-soft text-accent",
+    accent: "bg-surface-3 text-ink ring-1 ring-line",
     warn: "bg-warn-soft text-warn",
   };
-  return <span className={clsx("inline-flex items-center rounded px-1.5 py-px text-[10.5px] font-medium", map[tone])}>{children}</span>;
+  return <span className={clsx("inline-flex items-center rounded-[3px] px-1.5 py-px text-[10.5px] font-medium", map[tone])}>{children}</span>;
 }
 
 export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: string; body?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
-      <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-surface-2 text-ink-3">{icon}</div>
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center"
+    >
+      <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink-3">{icon}</div>
       <div className="text-[13px] font-semibold text-ink">{title}</div>
       {body && <div className="max-w-sm text-xs text-ink-3">{body}</div>}
       {action && <div className="mt-2">{action}</div>}
-    </div>
+    </motion.div>
   );
 }
 
@@ -65,6 +71,7 @@ export function Tabs<T extends string>({
   tabs: { value: T; label: string; icon?: ReactNode; count?: number }[];
   right?: ReactNode;
 }) {
+  const id = useId();
   return (
     <div className="flex h-9 shrink-0 items-stretch border-b border-line px-1.5">
       {tabs.map((t) => (
@@ -79,11 +86,13 @@ export function Tabs<T extends string>({
           {t.icon}
           {t.label}
           {t.count !== undefined && (
-            <span className={clsx("num rounded px-1 text-[10px]", value === t.value ? "bg-accent-soft text-accent" : "bg-surface-3 text-ink-3")}>
+            <span className={clsx("num rounded-[3px] px-1 text-[10px] transition-colors", value === t.value ? "bg-accent text-accent-fg" : "bg-surface-3 text-ink-3")}>
               {t.count}
             </span>
           )}
-          {value === t.value && <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent" />}
+          {value === t.value && (
+            <motion.span layoutId={`tab-${id}`} transition={{ type: "spring", stiffness: 500, damping: 40 }} className="absolute inset-x-2 -bottom-px h-[2px] bg-accent" />
+          )}
         </button>
       ))}
       <div className="ml-auto flex items-center gap-1">{right}</div>
@@ -95,7 +104,7 @@ export function Card({ title, actions, children, className, bodyClass }: { title
   return (
     <div className={clsx("panel flex min-h-0 flex-col overflow-hidden", className)}>
       {(title || actions) && (
-        <div className="flex h-10 shrink-0 items-center justify-between border-b border-line px-3.5">
+        <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line px-3.5">
           <div className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-ink">{title}</div>
           <div className="flex items-center gap-1">{actions}</div>
         </div>

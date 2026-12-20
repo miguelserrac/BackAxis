@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from . import __version__
 from .backtest import run_backtest, run_compare
 from .data import DataError, MarketData, Store
+from .i18n import set_language, tr
 from .data.providers import POPULAR_SYMBOLS, TIMEFRAMES, search_online
 from .optimizer import run_optimization
 from .schemas import (
@@ -54,6 +55,11 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         return state["md"]
 
     started = time.time()
+
+    @app.middleware("http")
+    async def _language(request, call_next):
+        set_language(request.headers.get("accept-language"))
+        return await call_next(request)
 
     @app.exception_handler(DataError)
     async def _data_error(_, exc: DataError):
@@ -136,13 +142,13 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     def get_backtest(bt_id: int) -> dict:
         bt = get_store().get_backtest(bt_id)
         if not bt:
-            raise HTTPException(404, "Backtest not found")
+            raise HTTPException(404, tr("Backtest not found"))
         return bt
 
     @app.delete("/api/backtests/{bt_id}")
     def delete_backtest(bt_id: int) -> dict:
         if not get_store().delete_backtest(bt_id):
-            raise HTTPException(404, "Backtest not found")
+            raise HTTPException(404, tr("Backtest not found"))
         return {"ok": True}
 
     # ----------------------------------------------------------------- cache

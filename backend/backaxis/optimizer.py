@@ -19,6 +19,7 @@ import pandas as pd
 from .backtest import run_core
 from .data import MarketData
 from .engine import EngineConfig
+from .i18n import num, tr
 from .logbook import RunLog
 from .schemas import OptimizeRequest
 from .strategies import get_strategy
@@ -66,9 +67,9 @@ def evaluate(df: pd.DataFrame, strategy_id: str, cfg: EngineConfig, params: dict
 def _cast(strategy_id: str, key: str, values: list[float]) -> list[Any]:
     spec = next((p for p in get_strategy(strategy_id).params if p.key == key), None)
     if spec is None:
-        raise ValueError(f"Strategy has no parameter '{key}'")
+        raise ValueError(tr("Strategy has no parameter '{key}'", key=key))
     if spec.type == "choice":
-        raise ValueError(f"Parameter '{key}' is not numeric")
+        raise ValueError(tr("Parameter '{key}' is not numeric", key=key))
     if spec.type == "int":
         return sorted({int(round(v)) for v in values})
     return sorted({round(float(v), 6) for v in values})
@@ -82,9 +83,9 @@ def run_optimization(md: MarketData, req: OptimizeRequest, max_workers: int | No
     ys = _cast(base.strategy, req.y.key, req.y.values()) if req.y else [None]
     total = len(xs) * len(ys)
     if total == 0:
-        raise ValueError("Empty parameter grid")
+        raise ValueError(tr("Empty parameter grid"))
     if total > MAX_COMBINATIONS:
-        raise ValueError(f"Grid too large ({total} combinations, max {MAX_COMBINATIONS})")
+        raise ValueError(tr("Grid too large ({total} combinations, max {max})", total=total, max=MAX_COMBINATIONS))
 
     df = md.get_candles(base.symbol, base.timeframe, base.start, base.end, log=log)
     cfg = base.engine_config()
@@ -99,7 +100,7 @@ def run_optimization(md: MarketData, req: OptimizeRequest, max_workers: int | No
 
     workers = max_workers or max(1, min(8, (os.cpu_count() or 2) - 1))
     t0 = time.perf_counter()
-    mode = "serial"
+    mode = tr("serial")
     if total <= SERIAL_THRESHOLD or workers == 1:
         results = [evaluate(df, base.strategy, cfg, p) for p in combos]
     else:
@@ -109,14 +110,14 @@ def run_optimization(md: MarketData, req: OptimizeRequest, max_workers: int | No
                                      initializer=_init_worker,
                                      initargs=(df, base.strategy, cfg)) as pool:
                 results = list(pool.map(_evaluate, combos, chunksize=chunk))
-            mode = f"{workers} processes"
+            mode = tr("{n} processes", n=workers)
         except Exception as exc:  # e.g. restricted environments without process spawning
-            log.warn(f"Process pool unavailable ({exc}); falling back to threads")
+            log.warn(tr("Process pool unavailable ({error}); falling back to threads", error=exc))
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 results = list(pool.map(lambda p: evaluate(df, base.strategy, cfg, p), combos))
-            mode = f"{workers} threads"
+            mode = tr("{n} threads", n=workers)
     elapsed = time.perf_counter() - t0
-    log.success(f"Evaluated {total} combinations in {elapsed:.2f}s ({mode})")
+    log.success(tr("Evaluated {total} combinations in {seconds}s ({mode})", total=total, seconds=num(elapsed, 2), mode=mode))
 
     cells = []
     for r in results:

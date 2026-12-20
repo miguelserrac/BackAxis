@@ -18,6 +18,7 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { memo, useEffect, useRef, useState } from "react";
+import { currentLocale } from "../../i18n";
 import { fmt } from "../../lib/format";
 import type { BacktestResult } from "../../lib/types";
 
@@ -29,14 +30,29 @@ export interface ChartToggles {
   logScale: boolean;
 }
 
+export interface ChartLabels {
+  equityVsBH: string;
+  equity: string;
+  drawdown: string;
+  strategy: string;
+  bh: string;
+  buyMark: string;
+}
+
 interface Props {
   result: BacktestResult;
-  theme: "light" | "dark";
+  /** Changes whenever theme, accent or language change, forcing a rebuild with fresh colors. */
+  styleKey: string;
+  labels: ChartLabels;
   toggles: ChartToggles;
   focus: { from: number; to: number } | null;
 }
 
 const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/** Overlay colors arrive from the engine as semantic tokens (ind1, ind2, muted, pos, neg). */
+const TOKENS: Record<string, string> = { ind1: "--ind-1", ind2: "--ind-2", muted: "--ind-muted", pos: "--pos", neg: "--neg", accent: "--accent" };
+export const tokenColor = (c: string) => (TOKENS[c] ? cssVar(TOKENS[c]) : c);
 
 function withAlpha(hex: string, alpha: number) {
   const h = hex.replace("#", "");
@@ -63,11 +79,11 @@ interface PaneLabel {
   top: number;
 }
 
-function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
+function BacktestChartImpl({ result, styleKey, labels, toggles, focus }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const [legend, setLegend] = useState<LegendState | null>(null);
-  const [labels, setLabels] = useState<PaneLabel[]>([]);
+  const [paneLabels, setPaneLabels] = useState<PaneLabel[]>([]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -83,7 +99,10 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
       accent: cssVar("--accent"),
       pos: cssVar("--pos"),
       neg: cssVar("--neg"),
+      up: cssVar("--candle-up"),
+      down: cssVar("--candle-down"),
       bench: cssVar("--chart-bench"),
+      contrast: cssVar("--accent-contrast"),
     };
 
     const chart = createChart(host, {
@@ -97,25 +116,27 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
         panes: { separatorColor: colors.border, separatorHoverColor: withAlpha(colors.accent, 0.25), enableResize: true },
       },
       grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
+      localization: { locale: currentLocale() },
       rightPriceScale: { borderColor: colors.border, minimumWidth: 72 },
       timeScale: { borderColor: colors.border, timeVisible: intraday, secondsVisible: false, rightOffset: 3 },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: withAlpha(colors.accent, 0.45), labelBackgroundColor: colors.accent, style: LineStyle.Dashed },
-        horzLine: { color: withAlpha(colors.accent, 0.45), labelBackgroundColor: colors.accent, style: LineStyle.Dashed },
+        vertLine: { color: withAlpha(colors.text, 0.5), labelBackgroundColor: colors.accent, style: LineStyle.Dashed },
+        horzLine: { color: withAlpha(colors.text, 0.5), labelBackgroundColor: colors.accent, style: LineStyle.Dashed },
       },
     });
     chartRef.current = chart;
 
     // ---------------------------------------------------------------- pane 0: price
     const candles = chart.addSeries(CandlestickSeries, {
-      upColor: colors.pos,
-      downColor: colors.neg,
-      borderUpColor: colors.pos,
-      borderDownColor: colors.neg,
-      wickUpColor: withAlpha(colors.pos, 0.8),
-      wickDownColor: withAlpha(colors.neg, 0.8),
+      upColor: colors.up,
+      downColor: colors.down,
+      borderUpColor: colors.up,
+      borderDownColor: colors.down,
+      wickUpColor: withAlpha(colors.up, 0.75),
+      wickDownColor: withAlpha(colors.down, 0.75),
       priceLineVisible: false,
+      priceFormat: { type: "custom", formatter: (v: number) => fmt.price(v), minMove: 0.0001 },
     });
     candles.setData(t.map((time, i) => ({ time: time as UTCTimestamp, open: c.o[i], high: c.h[i], low: c.l[i], close: c.c[i] })));
     if (toggles.logScale) chart.priceScale("right", 0).applyOptions({ mode: PriceScaleMode.Logarithmic });
@@ -127,7 +148,7 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
         t.map((time, i) => ({
           time: time as UTCTimestamp,
           value: c.v[i],
-          color: c.c[i] >= c.o[i] ? withAlpha(colors.pos, 0.25) : withAlpha(colors.neg, 0.25),
+          color: c.c[i] >= c.o[i] ? withAlpha(colors.up, 0.2) : withAlpha(colors.down, 0.2),
         })),
       );
     }
@@ -135,7 +156,8 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
     if (toggles.overlays) {
       for (const o of result.overlays) {
         const s = chart.addSeries(LineSeries, {
-          color: o.color,
+          priceFormat: { type: "custom", formatter: (v: number) => fmt.price(v), minMove: 0.0001 },
+          color: tokenColor(o.color),
           lineWidth: 1,
           lineStyle: o.style === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
           priceLineVisible: false,
@@ -150,13 +172,13 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
       const showText = result.trades.length <= 30;
       const markers: SeriesMarker<Time>[] = [];
       for (const tr of result.trades) {
-        markers.push({ time: tr.entry_time as UTCTimestamp, position: "belowBar", shape: "arrowUp", color: colors.accent, text: showText ? "B" : undefined, size: 1 });
+        markers.push({ time: tr.entry_time as UTCTimestamp, position: "belowBar", shape: "arrowUp", color: colors.accent, text: showText ? labels.buyMark : undefined, size: 1 });
         markers.push({
           time: tr.exit_time as UTCTimestamp,
           position: "aboveBar",
           shape: "arrowDown",
           color: tr.pnl >= 0 ? colors.pos : colors.neg,
-          text: showText ? `${tr.return_pct >= 0 ? "+" : ""}${tr.return_pct.toFixed(1)}%` : undefined,
+          text: showText ? fmt.pct(tr.return_pct, 1) : undefined,
           size: 1,
         });
       }
@@ -180,7 +202,11 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
       }
       let first: ISeriesApi<"Line"> | null = null;
       for (const ln of osc.lines) {
-        const s = chart.addSeries(LineSeries, { color: ln.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: true }, pane);
+        const s = chart.addSeries(
+          LineSeries,
+          { color: tokenColor(ln.color), lineWidth: 1, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: "custom", formatter: (v: number) => fmt.num(v) } },
+          pane,
+        );
         s.setData(lineData(t, ln.values));
         first ??= s;
       }
@@ -196,7 +222,7 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
       {
         lineColor: colors.accent,
         lineWidth: 2,
-        topColor: withAlpha(colors.accent, 0.18),
+        topColor: withAlpha(colors.accent, 0.12),
         bottomColor: withAlpha(colors.accent, 0.0),
         priceLineVisible: false,
         priceFormat: { type: "custom", formatter: (v: number) => fmt.compact(v) },
@@ -206,11 +232,15 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
     eq.setData(lineData(t, result.equity));
     eq.createPriceLine({ price: result.request.initial_capital, color: colors.bench, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false });
     if (toggles.benchmark) {
-      const bh = chart.addSeries(LineSeries, { color: colors.bench, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false }, eqPane);
+      const bh = chart.addSeries(
+        LineSeries,
+        { color: colors.bench, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, priceFormat: { type: "custom", formatter: (v: number) => fmt.compact(v) } },
+        eqPane,
+      );
       bh.setData(lineData(t, result.benchmark));
     }
     if (toggles.logScale) chart.priceScale("right", eqPane).applyOptions({ mode: PriceScaleMode.Logarithmic });
-    paneTitles.push(toggles.benchmark ? "Equity vs Buy & Hold" : "Equity");
+    paneTitles.push(toggles.benchmark ? labels.equityVsBH : labels.equity);
 
     // ---------------------------------------------------------------- drawdown pane
     const ddPane = pane++;
@@ -223,16 +253,16 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
         bottomColor: withAlpha(colors.neg, 0.28),
         invertFilledArea: false,
         priceLineVisible: false,
-        priceFormat: { type: "custom", formatter: (v: number) => `${v.toFixed(1)}%` },
+        priceFormat: { type: "custom", formatter: (v: number) => fmt.pct(v, 1, false) },
       },
       ddPane,
     );
     dd.setData(lineData(t, result.drawdown));
     if (toggles.benchmark) {
-      const bdd = chart.addSeries(LineSeries, { color: colors.bench, lineWidth: 1, lineStyle: LineStyle.Dotted, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: { type: "custom", formatter: (v: number) => `${v.toFixed(1)}%` } }, ddPane);
+      const bdd = chart.addSeries(LineSeries, { color: colors.bench, lineWidth: 1, lineStyle: LineStyle.Dotted, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: { type: "custom", formatter: (v: number) => fmt.pct(v, 1, false) } }, ddPane);
       bdd.setData(lineData(t, result.benchmark_drawdown));
     }
-    paneTitles.push("Drawdown");
+    paneTitles.push(labels.drawdown);
 
     // Pane proportions
     const panes = chart.panes();
@@ -249,7 +279,7 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
         ls.push({ title: paneTitles[i] ?? "", top });
         top += p.getHeight() + 1;
       });
-      setLabels((prev) => (prev.length === ls.length && prev.every((l, i) => l.top === ls[i].top && l.title === ls[i].title) ? prev : ls));
+      setPaneLabels((prev) => (prev.length === ls.length && prev.every((l, i) => l.top === ls[i].top && l.title === ls[i].title) ? prev : ls));
     };
     const ro = new ResizeObserver(() => requestAnimationFrame(updateLabels));
     ro.observe(host);
@@ -277,7 +307,8 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
       chart.remove();
       chartRef.current = null;
     };
-  }, [result, theme, toggles]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, styleKey, toggles]);
 
   useEffect(() => {
     if (!focus || !chartRef.current) return;
@@ -295,7 +326,7 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
       <div ref={hostRef} className="absolute inset-0" />
       {/* Floating legend (price pane) */}
       <div className="pointer-events-none absolute top-1.5 left-2.5 z-10 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px]">
-        <span className="font-sans text-[11px] font-semibold text-ink">{labels[0]?.title}</span>
+        <span className="font-sans text-[11px] font-semibold text-ink">{paneLabels[0]?.title}</span>
         <span className="num text-ink-3">{fmt.date(c.t[idx], result.request.timeframe !== "1d" && result.request.timeframe !== "1wk")}</span>
         {(["o", "h", "l", "c"] as const).map((k) => (
           <span key={k} className="num text-ink-3">
@@ -305,33 +336,43 @@ function BacktestChartImpl({ result, theme, toggles, focus }: Props) {
         {toggles.overlays &&
           result.overlays.map((o) => (
             <span key={o.name} className="num flex items-center gap-1 text-ink-3">
-              <span className="inline-block h-0.5 w-2.5 rounded" style={{ background: o.color }} />
+              <span className="inline-block h-0.5 w-2.5 rounded" style={{ background: tokenColor(o.color) }} />
               {o.name} <span className="text-ink-2">{fmt.price(o.values[idx])}</span>
             </span>
           ))}
       </div>
-      {labels.slice(1).map((l, i) => {
-        const isEq = l.title.startsWith("Equity");
-        const isDd = l.title === "Drawdown";
+      {paneLabels.slice(1).map((l, i) => {
+        const isEq = l.title === labels.equityVsBH || l.title === labels.equity;
+        const isDd = l.title === labels.drawdown;
         return (
-          <div key={l.title + i} className="pointer-events-none absolute left-2.5 z-10 flex items-center gap-3 text-[10.5px]" style={{ top: l.top + 5 }}>
-            <span className="font-sans text-[11px] font-semibold text-ink-2">{l.title}</span>
+          <div key={l.title + i} className="pointer-events-none absolute left-1.5 z-10 flex items-center gap-3 text-[10.5px]" style={{ top: l.top + 5 }}>
+            <span className="rounded-[3px] bg-surface-solid/85 px-1 font-sans text-[11px] font-semibold text-ink-2">{l.title}</span>
             {isEq && (
               <>
-                <span className="num text-accent">Strategy {fmt.money(result.equity[idx], 0)}</span>
-                {toggles.benchmark && <span className="num text-ink-3">B&amp;H {fmt.money(result.benchmark[idx], 0)}</span>}
+                <span className="num font-medium text-ink">
+                  {labels.strategy} {fmt.money(result.equity[idx], 0)}
+                </span>
+                {toggles.benchmark && (
+                  <span className="num text-ink-3">
+                    {labels.bh} {fmt.money(result.benchmark[idx], 0)}
+                  </span>
+                )}
               </>
             )}
             {isDd && (
               <>
                 <span className="num text-neg">{fmt.pct(result.drawdown[idx], 2, false)}</span>
-                {toggles.benchmark && <span className="num text-ink-3">B&amp;H {fmt.pct(result.benchmark_drawdown[idx], 2, false)}</span>}
+                {toggles.benchmark && (
+                  <span className="num text-ink-3">
+                    {labels.bh} {fmt.pct(result.benchmark_drawdown[idx], 2, false)}
+                  </span>
+                )}
               </>
             )}
             {!isEq && !isDd && result.oscillator && (
               <>
                 {result.oscillator.lines.map((ln) => (
-                  <span key={ln.name} className="num" style={{ color: ln.color }}>
+                  <span key={ln.name} className="num" style={{ color: tokenColor(ln.color) }}>
                     {ln.name} {fmt.num(ln.values[idx])}
                   </span>
                 ))}

@@ -1,5 +1,7 @@
 import { Archive, Database, ExternalLink, HardDrive, RefreshCw, Trash2 } from "lucide-react";
+import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
+import { i18n, useT } from "../i18n";
 import { Button, IconButton, Spinner } from "../components/ui/Button";
 import { Badge, Card, EmptyState, Skeleton, Tabs } from "../components/ui/Misc";
 import { api } from "../lib/api";
@@ -8,6 +10,7 @@ import type { CachedSeries, SavedBacktest } from "../lib/types";
 import { useApp, type Config } from "../store/app";
 
 export function DataView() {
+  const { t, strategyName } = useT();
   const [tab, setTab] = useState<"cache" | "saved">("cache");
   const [cache, setCache] = useState<{ series: CachedSeries[]; db_size_bytes: number; db_path: string } | null>(null);
   const [saved, setSaved] = useState<SavedBacktest[] | null>(null);
@@ -21,7 +24,7 @@ export function DataView() {
       setCache(c);
       setSaved(s);
     } catch (e) {
-      toast({ kind: "error", title: "Could not load data", body: (e as Error).message });
+      toast({ kind: "error", title: i18n().t("data.loadFailed"), body: (e as Error).message });
     }
   }, [toast]);
 
@@ -33,10 +36,11 @@ export function DataView() {
     setBusy(`${s.symbol}|${s.timeframe}`);
     try {
       const r = await api.refreshSeries(s.symbol, s.timeframe);
-      toast({ kind: "success", title: `Updated ${s.symbol} ${s.timeframe}`, body: `${r.rows.toLocaleString()} candles available` });
+      const tr = i18n();
+      toast({ kind: "success", title: tr.t("data.updated", { symbol: s.symbol, tf: s.timeframe }), body: tr.t("data.updatedBody", { n: r.rows.toLocaleString(tr.locale) }) });
       await load();
     } catch (e) {
-      toast({ kind: "error", title: "Update failed", body: (e as Error).message });
+      toast({ kind: "error", title: i18n().t("data.updateFailed"), body: (e as Error).message });
     } finally {
       setBusy(null);
     }
@@ -44,14 +48,14 @@ export function DataView() {
 
   const remove = async (s: CachedSeries) => {
     await api.deleteSeries(s.symbol, s.timeframe);
-    toast({ kind: "info", title: `Removed ${s.symbol} ${s.timeframe} from cache` });
+    toast({ kind: "info", title: i18n().t("data.removed", { symbol: s.symbol, tf: s.timeframe }) });
     load();
   };
 
   const clearAll = async () => {
-    if (!window.confirm("Delete all cached market data? Saved backtests are kept.")) return;
+    if (!window.confirm(i18n().t("data.confirmClear"))) return;
     await api.clearCache();
-    toast({ kind: "info", title: "Cache cleared" });
+    toast({ kind: "info", title: i18n().t("data.cleared") });
     load();
   };
 
@@ -92,20 +96,26 @@ export function DataView() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 p-2.5">
-      <div className="grid grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-4 gap-px overflow-hidden rounded-[6px] border border-line bg-line">
         {[
-          { label: "Cached series", value: cache ? fmt.int(cache.series.length) : null, icon: <Database className="h-4 w-4" /> },
-          { label: "Stored candles", value: cache ? fmt.int(totalRows) : null, icon: <Archive className="h-4 w-4" /> },
-          { label: "Database size", value: cache ? fmt.bytes(cache.db_size_bytes) : null, icon: <HardDrive className="h-4 w-4" /> },
-          { label: "Saved backtests", value: saved ? fmt.int(saved.length) : null, icon: <Archive className="h-4 w-4" /> },
-        ].map((k) => (
-          <div key={k.label} className="panel flex items-center gap-3 px-3.5 py-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-accent">{k.icon}</div>
-            <div>
-              <div className="text-[10.5px] font-medium tracking-wide text-ink-3 uppercase">{k.label}</div>
-              {k.value === null ? <Skeleton className="mt-1 h-5 w-16" /> : <div className="num text-lg font-semibold text-ink">{k.value}</div>}
+          { label: t("data.cachedSeries"), value: cache ? fmt.int(cache.series.length) : null, icon: <Database className="h-4 w-4" /> },
+          { label: t("data.storedCandles"), value: cache ? fmt.int(totalRows) : null, icon: <Archive className="h-4 w-4" /> },
+          { label: t("data.dbSize"), value: cache ? fmt.bytes(cache.db_size_bytes) : null, icon: <HardDrive className="h-4 w-4" /> },
+          { label: t("data.savedBacktests"), value: saved ? fmt.int(saved.length) : null, icon: <Archive className="h-4 w-4" /> },
+        ].map((k, i) => (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.05, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            className="flex items-center gap-3 bg-surface-solid px-3.5 py-3"
+          >
+            <div className="flex h-8 w-8 items-center justify-center rounded-full border border-line text-ink-3">{k.icon}</div>
+            <div className="min-w-0">
+              <div className="eyebrow truncate">{k.label}</div>
+              {k.value === null ? <Skeleton className="mt-1 h-5 w-16" /> : <div className="num text-lg font-medium text-ink">{k.value}</div>}
             </div>
-          </div>
+          </motion.div>
         ))}
       </div>
 
@@ -114,17 +124,17 @@ export function DataView() {
           value={tab}
           onChange={setTab}
           tabs={[
-            { value: "cache", label: "Market data cache", icon: <Database className="h-3.5 w-3.5" />, count: cache?.series.length },
-            { value: "saved", label: "Saved backtests", icon: <Archive className="h-3.5 w-3.5" />, count: saved?.length },
+            { value: "cache", label: t("data.tabCache"), icon: <Database className="h-3.5 w-3.5" />, count: cache?.series.length },
+            { value: "saved", label: t("data.tabSaved"), icon: <Archive className="h-3.5 w-3.5" />, count: saved?.length },
           ]}
           right={
             <>
               <Button size="sm" variant="ghost" icon={<RefreshCw className="h-3 w-3" />} onClick={load}>
-                Reload
+                {t("common.reload")}
               </Button>
               {tab === "cache" && (
                 <Button size="sm" variant="danger" icon={<Trash2 className="h-3 w-3" />} onClick={clearAll} disabled={!cache?.series.length}>
-                  Clear cache
+                  {t("data.clearCache")}
                 </Button>
               )}
             </>
@@ -135,12 +145,12 @@ export function DataView() {
             !cache ? (
               <div className="space-y-2 p-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-7" />)}</div>
             ) : !cache.series.length ? (
-              <EmptyState icon={<Database className="h-5 w-5" />} title="Cache is empty" body="Data is downloaded automatically the first time you backtest a ticker and stored in a local SQLite database." />
+              <EmptyState icon={<Database className="h-5 w-5" />} title={t("data.cacheEmptyTitle")} body={t("data.cacheEmptyBody")} />
             ) : (
               <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-surface-2 text-[10.5px] tracking-wide text-ink-3 uppercase">
+                <thead className="eyebrow sticky top-0 bg-surface-2">
                   <tr>
-                    {["Symbol", "Timeframe", "Source", "First candle", "Last candle", "Candles", "Size", "Updated", ""].map((h, i) => (
+                    {[t("data.cols.symbol"), t("data.cols.timeframe"), t("data.cols.source"), t("data.cols.first"), t("data.cols.last"), t("data.cols.candles"), t("data.cols.size"), t("data.cols.updated"), ""].map((h, i) => (
                       <th key={h + i} className={`px-3 py-2 font-semibold ${i >= 5 && i <= 6 ? "text-right" : "text-left"}`}>
                         {h}
                       </th>
@@ -148,15 +158,15 @@ export function DataView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line/70">
-                  {cache.series.map((s) => {
+                  {cache.series.map((s, ri) => {
                     const key = `${s.symbol}|${s.timeframe}`;
                     const intraday = s.timeframe !== "1d" && s.timeframe !== "1wk";
                     return (
-                      <tr key={key} className="hover:bg-surface-2">
+                      <tr key={key} className="row-in hover:bg-surface-2" style={{ animationDelay: `${Math.min(ri, 20) * 25}ms` }}>
                         <td className="num px-3 py-1.5 font-semibold text-ink">{s.symbol}</td>
                         <td className="num px-3 py-1.5 text-ink-2">{s.timeframe}</td>
                         <td className="px-3 py-1.5">
-                          <Badge tone={s.source.startsWith("ccxt") ? "warn" : s.source === "csv" ? "neutral" : "accent"}>{s.source}</Badge>
+                          <Badge>{s.source}</Badge>
                         </td>
                         <td className="num px-3 py-1.5 text-ink-2">{fmt.date(s.first_ts, intraday)}</td>
                         <td className="num px-3 py-1.5 text-ink-2">{fmt.date(s.last_ts, intraday)}</td>
@@ -165,13 +175,13 @@ export function DataView() {
                         <td className="px-3 py-1.5 text-ink-3">{fmt.ago(s.updated_at)}</td>
                         <td className="px-3 py-1.5">
                           <div className="flex justify-end gap-0.5">
-                            <IconButton label="Open in backtest" onClick={() => openSeries(s)}>
+                            <IconButton label={t("data.open")} onClick={() => openSeries(s)}>
                               <ExternalLink className="h-3.5 w-3.5" />
                             </IconButton>
-                            <IconButton label="Download new candles" onClick={() => refresh(s)} disabled={s.source === "csv" || busy === key}>
+                            <IconButton label={t("data.refresh")} onClick={() => refresh(s)} disabled={s.source === "csv" || busy === key}>
                               {busy === key ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />}
                             </IconButton>
-                            <IconButton label="Delete from cache" onClick={() => remove(s)}>
+                            <IconButton label={t("data.remove")} onClick={() => remove(s)}>
                               <Trash2 className="h-3.5 w-3.5" />
                             </IconButton>
                           </div>
@@ -185,12 +195,12 @@ export function DataView() {
           ) : !saved ? (
             <div className="space-y-2 p-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-7" />)}</div>
           ) : !saved.length ? (
-            <EmptyState icon={<Archive className="h-5 w-5" />} title="No saved backtests" body="Use the save button in the ribbon (Ctrl+S) to keep a configuration and its headline metrics." />
+            <EmptyState icon={<Archive className="h-5 w-5" />} title={t("data.savedEmptyTitle")} body={t("data.savedEmptyBody")} />
           ) : (
             <table className="w-full text-xs">
-              <thead className="sticky top-0 bg-surface-2 text-[10.5px] tracking-wide text-ink-3 uppercase">
+              <thead className="eyebrow sticky top-0 bg-surface-2">
                 <tr>
-                  {["Name", "Saved", "Range", "Return", "Sharpe", "Max DD", "Trades", ""].map((h, i) => (
+                  {[t("data.cols.name"), t("data.cols.saved"), t("data.cols.range"), t("data.cols.ret"), t("data.cols.sharpe"), t("data.cols.maxDD"), t("data.cols.trades"), ""].map((h, i) => (
                     <th key={h + i} className={`px-3 py-2 font-semibold ${i >= 3 && i <= 6 ? "text-right" : "text-left"}`}>
                       {h}
                     </th>
@@ -198,10 +208,12 @@ export function DataView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line/70">
-                {saved.map((b) => (
-                  <tr key={b.id} className="hover:bg-surface-2">
+                {saved.map((b, ri) => (
+                  <tr key={b.id} className="row-in hover:bg-surface-2" style={{ animationDelay: `${Math.min(ri, 20) * 25}ms` }}>
                     <td className="px-3 py-1.5">
-                      <div className="font-medium text-ink">{b.name}</div>
+                      <div className="font-medium text-ink">
+                        {b.request.symbol} · {strategyName(b.request.strategy, b.summary.strategy_name ?? b.request.strategy)} · {b.request.timeframe}
+                      </div>
                       <div className="num text-[10.5px] text-ink-3">
                         {Object.entries(b.request.params)
                           .map(([k, v]) => `${k}=${v}`)
@@ -210,7 +222,7 @@ export function DataView() {
                     </td>
                     <td className="px-3 py-1.5 text-ink-3">{fmt.ago(b.created_at)}</td>
                     <td className="num px-3 py-1.5 text-ink-2">
-                      {b.request.start ?? "…"} → {b.request.end ?? "today"}
+                      {b.request.start ?? "…"} → {b.request.end ?? t("data.today")}
                     </td>
                     <td className={`num px-3 py-1.5 text-right font-medium ${toneClass(b.summary.total_return_pct)}`}>{fmt.pct(b.summary.total_return_pct)}</td>
                     <td className="num px-3 py-1.5 text-right text-ink">{fmt.num(b.summary.sharpe)}</td>
@@ -219,9 +231,9 @@ export function DataView() {
                     <td className="px-3 py-1.5">
                       <div className="flex justify-end gap-1">
                         <Button size="sm" onClick={() => openSaved(b)}>
-                          Open &amp; run
+                          {t("data.openRun")}
                         </Button>
-                        <IconButton label="Delete" onClick={() => removeSaved(b)}>
+                        <IconButton label={t("common.delete")} onClick={() => removeSaved(b)}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </IconButton>
                       </div>

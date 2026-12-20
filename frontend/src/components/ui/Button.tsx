@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { AnimatePresence, motion } from "motion/react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -13,9 +14,8 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variants: Record<Variant, string> = {
-  primary:
-    "bg-accent text-white border-transparent hover:bg-accent-hover shadow-[0_1px_2px_rgba(16,24,40,.15),inset_0_1px_0_rgba(255,255,255,.18)]",
-  secondary: "bg-surface-solid text-ink border-line hover:bg-surface-2 hover:border-line-strong shadow-[var(--shadow-sm)]",
+  primary: "bg-accent text-accent-fg border-transparent hover:bg-accent-hover",
+  secondary: "bg-surface-solid text-ink border-line hover:bg-surface-2 hover:border-line-strong",
   ghost: "bg-transparent text-ink-2 border-transparent hover:bg-surface-3 hover:text-ink",
   danger: "bg-surface-solid text-neg border-line hover:bg-neg-soft hover:border-neg/40",
 };
@@ -25,27 +25,35 @@ export function Button({ variant = "secondary", size = "md", icon, kbd, loading,
     <button
       {...rest}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={clsx(
-        "focus-ring inline-flex items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap",
-        "transition-[background,border-color,color,box-shadow,transform] duration-150 active:translate-y-px",
-        "disabled:opacity-50 disabled:pointer-events-none",
+        "focus-ring relative inline-flex items-center justify-center gap-1.5 overflow-hidden rounded-[5px] border font-medium whitespace-nowrap",
+        "transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97]",
+        "disabled:pointer-events-none",
+        disabled && !loading && "opacity-45",
         size === "sm" ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-[13px]",
         variants[variant],
         className,
       )}
     >
-      {loading ? <Spinner /> : icon}
-      {children}
-      {kbd && (
-        <span
-          className={clsx(
-            "ml-1 rounded px-1 font-mono text-[10px]",
-            variant === "primary" ? "bg-white/18 text-white/90" : "bg-surface-3 text-ink-3",
-          )}
-        >
-          {kbd}
+      {loading && (
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden">
+          <span className="progress-bar absolute inset-y-0 w-2/5 bg-current opacity-60" />
         </span>
       )}
+      <AnimatePresence mode="popLayout" initial={false}>
+        {loading ? (
+          <motion.span key="spin" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} className="inline-flex">
+            <Spinner />
+          </motion.span>
+        ) : icon ? (
+          <motion.span key="icon" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} className="inline-flex">
+            {icon}
+          </motion.span>
+        ) : null}
+      </AnimatePresence>
+      {children}
+      {kbd && <span className="ml-1 rounded-[3px] px-1 font-mono text-[10px] opacity-60 ring-1 ring-current/30">{kbd}</span>}
     </button>
   );
 }
@@ -63,9 +71,9 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={clsx(
-        "focus-ring inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent transition-colors",
-        active ? "bg-accent-soft text-accent" : "text-ink-2 hover:bg-surface-3 hover:text-ink",
-        "disabled:opacity-40 disabled:pointer-events-none",
+        "focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-transparent transition-[background-color,color,transform] duration-150 active:scale-90",
+        active ? "bg-accent-soft text-ink" : "text-ink-3 hover:bg-surface-3 hover:text-ink",
+        "disabled:pointer-events-none disabled:opacity-35",
         className,
       )}
     >

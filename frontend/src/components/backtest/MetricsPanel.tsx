@@ -1,55 +1,57 @@
 import clsx from "clsx";
+import { motion } from "motion/react";
 import { memo } from "react";
+import { useT, type TFn } from "../../i18n";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fmt, toneClass } from "../../lib/format";
 import type { BacktestResult, Metrics } from "../../lib/types";
 
 type Row = [string, string, string?];
 
-function groups(m: Metrics): { title: string; rows: Row[] }[] {
+function groups(m: Metrics, t: TFn): { title: string; rows: Row[] }[] {
   return [
     {
-      title: "Returns",
+      title: t("metrics.groups.returns"),
       rows: [
-        ["Initial capital", fmt.money(m.initial_capital)],
-        ["Final equity", fmt.money(m.final_equity)],
-        ["Net profit", fmt.money(m.net_profit), toneClass(m.net_profit)],
-        ["Total return", fmt.pct(m.total_return_pct), toneClass(m.total_return_pct)],
-        ["CAGR", fmt.pct(m.cagr_pct), toneClass(m.cagr_pct)],
-        ["Exposure", fmt.pct(m.exposure_pct, 1, false)],
+        [t("metrics.initialCapital"), fmt.money(m.initial_capital)],
+        [t("metrics.finalEquity"), fmt.money(m.final_equity)],
+        [t("metrics.netProfit"), fmt.money(m.net_profit), toneClass(m.net_profit)],
+        [t("metrics.totalReturn"), fmt.pct(m.total_return_pct), toneClass(m.total_return_pct)],
+        [t("metrics.cagr"), fmt.pct(m.cagr_pct), toneClass(m.cagr_pct)],
+        [t("metrics.exposure"), fmt.pct(m.exposure_pct, 1, false)],
       ],
     },
     {
-      title: "Risk",
+      title: t("metrics.groups.risk"),
       rows: [
-        ["Max drawdown", fmt.pct(m.max_drawdown_pct, 2, false), "text-neg"],
-        ["Volatility (ann.)", fmt.pct(m.volatility_pct, 2, false)],
-        ["Sharpe ratio", fmt.num(m.sharpe)],
-        ["Sortino ratio", fmt.num(m.sortino)],
-        ["Calmar ratio", fmt.num(m.calmar)],
-        ["Beta vs B&H", fmt.num(m.beta)],
+        [t("metrics.maxDD"), fmt.pct(m.max_drawdown_pct, 2, false), "text-neg"],
+        [t("metrics.volatility"), fmt.pct(m.volatility_pct, 2, false)],
+        [t("metrics.sharpe"), fmt.num(m.sharpe)],
+        [t("metrics.sortino"), fmt.num(m.sortino)],
+        [t("metrics.calmar"), fmt.num(m.calmar)],
+        [t("metrics.beta"), fmt.num(m.beta)],
       ],
     },
     {
-      title: "Trades",
+      title: t("metrics.groups.trades"),
       rows: [
-        ["Total trades", fmt.int(m.total_trades)],
-        ["Win rate", fmt.pct(m.win_rate_pct, 1, false)],
-        ["Profit factor", m.profit_factor === null ? (m.total_trades ? "∞" : "—") : fmt.num(m.profit_factor)],
-        ["Avg trade", fmt.pct(m.avg_trade_pct), toneClass(m.avg_trade_pct)],
-        ["Best / worst", `${fmt.pct(m.best_trade_pct, 1)} / ${fmt.pct(m.worst_trade_pct, 1)}`],
-        ["Avg win / loss", `${fmt.money(m.avg_win, 0)} / ${fmt.money(m.avg_loss, 0)}`],
+        [t("metrics.totalTrades"), fmt.int(m.total_trades)],
+        [t("metrics.winRate"), fmt.pct(m.win_rate_pct, 1, false)],
+        [t("metrics.profitFactor"), m.profit_factor === null ? (m.total_trades ? "∞" : "—") : fmt.num(m.profit_factor)],
+        [t("metrics.avgTrade"), fmt.pct(m.avg_trade_pct), toneClass(m.avg_trade_pct)],
+        [t("metrics.bestWorst"), `${fmt.pct(m.best_trade_pct, 1)} / ${fmt.pct(m.worst_trade_pct, 1)}`],
+        [t("metrics.avgWinLoss"), `${fmt.money(m.avg_win, 0)} / ${fmt.money(m.avg_loss, 0)}`],
       ],
     },
     {
-      title: "Execution",
+      title: t("metrics.groups.execution"),
       rows: [
-        ["Avg duration", m.avg_duration_days === null ? "—" : `${fmt.num(m.avg_duration_days, 1)} days`],
-        ["Avg bars held", fmt.num(m.avg_bars_held, 1)],
-        ["Total commission", fmt.money(m.total_commission)],
-        ["Expectancy / trade", fmt.money(m.expectancy), toneClass(m.expectancy)],
-        ["Bars analysed", fmt.int(m.bars)],
-        ["Bars per year", fmt.num(m.periods_per_year, 0)],
+        [t("metrics.avgDuration"), m.avg_duration_days === null ? "—" : `${fmt.num(m.avg_duration_days, 1)} ${t("common.days")}`],
+        [t("metrics.avgBars"), fmt.num(m.avg_bars_held, 1)],
+        [t("metrics.totalCommission"), fmt.money(m.total_commission)],
+        [t("metrics.expectancy"), fmt.money(m.expectancy), toneClass(m.expectancy)],
+        [t("metrics.bars"), fmt.int(m.bars)],
+        [t("metrics.barsPerYear"), fmt.num(m.periods_per_year, 0)],
       ],
     },
   ];
@@ -71,13 +73,14 @@ function histogram(r: BacktestResult) {
 }
 
 function MetricsPanelImpl({ result }: { result: BacktestResult }) {
+  const { t } = useT();
   const hist = histogram(result);
   return (
     <div className="flex h-full min-h-0 gap-3 overflow-auto p-3" data-selectable>
       <div className="grid min-w-0 flex-[3] grid-cols-2 gap-x-6 gap-y-3 xl:grid-cols-4">
-        {groups(result.metrics).map((g) => (
-          <div key={g.title}>
-            <div className="mb-1.5 text-[10.5px] font-semibold tracking-wide text-ink-3 uppercase">{g.title}</div>
+        {groups(result.metrics, t).map((g, gi) => (
+          <motion.div key={gi} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: gi * 0.06, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+            <div className="eyebrow mb-1.5 font-semibold">{g.title}</div>
             <div className="divide-y divide-line/70">
               {g.rows.map(([k, v, cls]) => (
                 <div key={k} className="flex items-center justify-between py-1 text-xs">
@@ -86,11 +89,11 @@ function MetricsPanelImpl({ result }: { result: BacktestResult }) {
                 </div>
               ))}
             </div>
-          </div>
+          </motion.div>
         ))}
       </div>
       <div className="hidden min-w-[260px] flex-[1.2] flex-col lg:flex">
-        <div className="mb-1.5 text-[10.5px] font-semibold tracking-wide text-ink-3 uppercase">Trade return distribution</div>
+        <div className="eyebrow mb-1.5 font-semibold">{t("metrics.distribution")}</div>
         <div className="min-h-0 flex-1">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={hist} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
@@ -99,11 +102,11 @@ function MetricsPanelImpl({ result }: { result: BacktestResult }) {
               <Tooltip
                 cursor={{ fill: "var(--surface-3)" }}
                 contentStyle={{ background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 11 }}
-                formatter={(v) => [v, "trades"]}
+                formatter={(v) => [v, t("metrics.tradesUnit")]}
               />
-              <Bar dataKey="n" radius={[3, 3, 0, 0]}>
+              <Bar dataKey="n" radius={[2, 2, 0, 0]} animationDuration={700} animationEasing="ease-out">
                 {hist.map((b, i) => (
-                  <Cell key={i} fill={b.mid >= 0 ? "var(--pos)" : "var(--neg)"} fillOpacity={0.75} />
+                  <Cell key={i} fill={b.mid >= 0 ? "var(--pos)" : "var(--neg)"} fillOpacity={0.6} />
                 ))}
               </Bar>
             </BarChart>

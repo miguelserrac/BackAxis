@@ -1,7 +1,9 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
+import { motion } from "motion/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useT, type TKey } from "../../i18n";
 import { fmt } from "../../lib/format";
 import type { Trade } from "../../lib/types";
 import { Badge } from "../ui/Misc";
@@ -9,23 +11,31 @@ import { Badge } from "../ui/Misc";
 type SortKey = "id" | "entry_time" | "exit_time" | "entry_price" | "exit_price" | "commission" | "pnl" | "return_pct" | "bars_held";
 type Filter = "all" | "wins" | "losses";
 
-const COLS: { key: SortKey | "exit_reason" | "shares"; label: string; w: string; align?: "right" }[] = [
-  { key: "id", label: "#", w: "w-11", align: "right" },
-  { key: "entry_time", label: "Entry", w: "w-[132px]" },
-  { key: "entry_price", label: "Entry price", w: "w-24", align: "right" },
-  { key: "exit_time", label: "Exit", w: "w-[132px]" },
-  { key: "exit_price", label: "Exit price", w: "w-24", align: "right" },
-  { key: "shares", label: "Size", w: "w-24", align: "right" },
-  { key: "commission", label: "Commission", w: "w-24", align: "right" },
-  { key: "pnl", label: "P&L", w: "w-28", align: "right" },
-  { key: "return_pct", label: "Return", w: "w-20", align: "right" },
-  { key: "bars_held", label: "Bars", w: "w-14", align: "right" },
-  { key: "exit_reason", label: "Exit reason", w: "w-28 grow" },
+const COLS: { key: SortKey | "exit_reason" | "shares"; label: TKey; w: string; align?: "right" }[] = [
+  { key: "id", label: "trades.cols.id", w: "w-11", align: "right" },
+  { key: "entry_time", label: "trades.cols.entry", w: "w-[132px]" },
+  { key: "entry_price", label: "trades.cols.entryPrice", w: "w-24", align: "right" },
+  { key: "exit_time", label: "trades.cols.exit", w: "w-[132px]" },
+  { key: "exit_price", label: "trades.cols.exitPrice", w: "w-24", align: "right" },
+  { key: "shares", label: "trades.cols.size", w: "w-24", align: "right" },
+  { key: "commission", label: "trades.cols.commission", w: "w-24", align: "right" },
+  { key: "pnl", label: "trades.cols.pnl", w: "w-28", align: "right" },
+  { key: "return_pct", label: "trades.cols.ret", w: "w-20", align: "right" },
+  { key: "bars_held", label: "trades.cols.bars", w: "w-14", align: "right" },
+  { key: "exit_reason", label: "trades.cols.reason", w: "w-28 grow" },
 ];
 
 const ROW_H = 28;
 
 function TradeLogImpl({ trades, intraday, onSelect, selected }: { trades: Trade[]; intraday: boolean; onSelect: (t: Trade) => void; selected: number | null }) {
+  const { t: tr, reason } = useT();
+  // Rows cascade in only right after a new result arrives (not while scrolling).
+  const [fresh, setFresh] = useState(true);
+  useEffect(() => {
+    setFresh(true);
+    const id = setTimeout(() => setFresh(false), 900);
+    return () => clearTimeout(id);
+  }, [trades]);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "id", dir: 1 });
   const [filter, setFilter] = useState<Filter>("all");
   const parentRef = useRef<HTMLDivElement>(null);
@@ -50,20 +60,22 @@ function TradeLogImpl({ trades, intraday, onSelect, selected }: { trades: Trade[
           <button
             key={f}
             onClick={() => setFilter(f)}
-            className={clsx("h-6 rounded px-2 font-medium capitalize", filter === f ? "bg-surface-3 text-ink" : "text-ink-3 hover:text-ink")}
+            className={clsx("relative h-6 rounded-[4px] px-2 font-medium transition-colors", filter === f ? "text-ink" : "text-ink-3 hover:text-ink")}
           >
-            {f}
+            {filter === f && <motion.span layoutId="trade-filter" transition={{ type: "spring", stiffness: 520, damping: 40 }} className="absolute inset-0 rounded-[4px] bg-surface-3" />}
+            <span className="relative">{tr(`trades.${f}`)}</span>
           </button>
         ))}
         <span className="ml-auto flex items-center gap-4 pr-2 text-ink-3">
           <span>
-            {rows.length} trades{rows.length > 200 && " · virtualized"}
+            {tr("trades.count", { n: rows.length })}
+            {rows.length > 200 && ` · ${tr("trades.virtualized")}`}
           </span>
           <span>
-            Commission <span className="num text-ink-2">{fmt.money(totals.comm)}</span>
+            {tr("trades.commission")} <span className="num text-ink-2">{fmt.money(totals.comm)}</span>
           </span>
           <span>
-            Net P&amp;L <span className={clsx("num font-semibold", totals.pnl >= 0 ? "text-pos" : "text-neg")}>{fmt.money(totals.pnl)}</span>
+            {tr("trades.netPnl")} <span className={clsx("num font-semibold", totals.pnl >= 0 ? "text-pos" : "text-neg")}>{fmt.money(totals.pnl)}</span>
           </span>
         </span>
       </div>
@@ -78,14 +90,14 @@ function TradeLogImpl({ trades, intraday, onSelect, selected }: { trades: Trade[
                 onClick={() => sortable && setSort((s) => ({ key: c.key as SortKey, dir: s.key === c.key ? ((-s.dir) as 1 | -1) : -1 }))}
                 className={clsx("flex shrink-0 items-center gap-0.5 px-2", c.w, c.align === "right" && "justify-end", sortable && "hover:text-ink")}
               >
-                {c.label}
+                {tr(c.label)}
                 {sort.key === c.key && (sort.dir === 1 ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
               </button>
             );
           })}
         </div>
         {rows.length === 0 ? (
-          <div className="p-6 text-center text-xs text-ink-3">No trades for this filter.</div>
+          <div className="p-6 text-center text-xs text-ink-3">{tr("trades.none")}</div>
         ) : (
           <div className="min-w-[1000px]" style={{ height: v.getTotalSize(), position: "relative" }}>
             {v.getVirtualItems().map((vi) => {
@@ -101,6 +113,8 @@ function TradeLogImpl({ trades, intraday, onSelect, selected }: { trades: Trade[
                   )}
                   style={{ height: ROW_H, transform: `translateY(${vi.start}px)` }}
                 >
+                  {selected === t.id && <span className="absolute inset-y-0 left-0 w-[2px] bg-accent" />}
+                  <span className={clsx("flex h-full w-full items-center", fresh && vi.index < 24 && "row-in")} style={fresh ? { animationDelay: `${120 + vi.index * 22}ms` } : undefined}>
                   <span className="w-11 shrink-0 px-2 text-right text-ink-3">{t.id}</span>
                   <span className="w-[132px] shrink-0 px-2 text-ink-2">{fmt.date(t.entry_time, intraday)}</span>
                   <span className="w-24 shrink-0 px-2 text-right text-ink">{fmt.price(t.entry_price)}</span>
@@ -112,9 +126,10 @@ function TradeLogImpl({ trades, intraday, onSelect, selected }: { trades: Trade[
                   <span className={clsx("w-20 shrink-0 px-2 text-right", win ? "text-pos" : "text-neg")}>{fmt.pct(t.return_pct)}</span>
                   <span className="w-14 shrink-0 px-2 text-right text-ink-3">{t.bars_held}</span>
                   <span className="w-28 grow px-2 font-sans whitespace-nowrap">
-                    <Badge tone={t.exit_reason === "Stop-Loss" ? "neg" : t.exit_reason === "Take-Profit" ? "pos" : t.exit_reason === "End of data" ? "warn" : "neutral"}>
-                      {t.exit_reason}
+                    <Badge tone={t.exit_reason === "Stop-Loss" ? "neg" : t.exit_reason === "Take-Profit" ? "pos" : "neutral"}>
+                      {reason(t.exit_reason)}
                     </Badge>
+                  </span>
                   </span>
                 </div>
               );

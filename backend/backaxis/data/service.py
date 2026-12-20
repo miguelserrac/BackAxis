@@ -14,6 +14,7 @@ from typing import Callable
 
 import pandas as pd
 
+from ..i18n import num, tr
 from ..logbook import RunLog
 from .cache import Store, empty_ohlcv
 from .providers import (
@@ -72,9 +73,9 @@ class MarketData:
             exchange = str(self._settings().get("crypto_exchange", "binance"))
             df, used = fetch_ccxt(symbol, timeframe, start, end, exchange=exchange)
             if used != exchange:
-                log.warn(f"{exchange} unavailable, data served by {used}")
+                log.warn(tr("{exchange} unavailable, data served by {used}", exchange=exchange, used=used))
             return df, f"ccxt:{used}"
-        raise DataError(f"Imported series {symbol} not found in cache; import the CSV again")
+        raise DataError(tr("Imported series {symbol} not found in cache; import the CSV again", symbol=symbol))
 
     def get_candles(
         self,
@@ -88,14 +89,14 @@ class MarketData:
         log = log or RunLog()
         symbol = normalize_symbol(symbol)
         if timeframe not in TIMEFRAMES:
-            raise DataError(f"Unsupported timeframe '{timeframe}'. Use one of {', '.join(TIMEFRAMES)}")
+            raise DataError(tr("Unsupported timeframe '{timeframe}'. Use one of {options}", timeframe=timeframe, options=", ".join(TIMEFRAMES)))
         now = datetime.now(timezone.utc)
         start_dt = parse_date(start, now - timedelta(days=365 * 5))
         end_dt = min(parse_date(end, now), now)
         if end_dt.hour == 0 and end_dt.minute == 0 and end_dt < now - timedelta(days=1):
             end_dt = end_dt + timedelta(days=1) - timedelta(seconds=1)  # inclusive end date
         if start_dt >= end_dt:
-            raise DataError("Start date must be before end date")
+            raise DataError(tr("Start date must be before end date"))
 
         source = detect_source(symbol)
         bar = TIMEFRAMES[timeframe]
@@ -103,9 +104,9 @@ class MarketData:
             meta = self.store.get_meta(symbol, timeframe)
             if source == "csv":
                 if meta is None:
-                    raise DataError(f"Imported series {symbol} not found in cache; import the CSV again")
+                    raise DataError(tr("Imported series {symbol} not found in cache; import the CSV again", symbol=symbol))
                 df = self.store.load_candles(symbol, timeframe, _ts(start_dt), _ts(end_dt))
-                log.info(f"Loaded {len(df):,} candles for {symbol} from imported CSV")
+                log.info(tr("Loaded {n} candles for {symbol} from imported CSV", n=num(len(df)), symbol=symbol))
                 return df
 
             segments: list[tuple[datetime, datetime]] = []
@@ -121,22 +122,25 @@ class MarketData:
                     segments.append((min(tail_start, cov_e), end_dt))
 
             if not segments:
-                log.info(f"Cache hit: {symbol} {timeframe} served from local SQLite")
+                log.info(tr("Cache hit: {symbol} {timeframe} served from local SQLite", symbol=symbol, timeframe=timeframe))
             fetched_any = False
             used_source = meta.source if meta else source
             for seg_start, seg_end in segments:
                 log.info(
-                    f"Downloading {symbol} {timeframe} {seg_start:%Y-%m-%d} → {seg_end:%Y-%m-%d} ({source})"
+                    tr(
+                        "Downloading {symbol} {timeframe} {start} → {end} ({source})",
+                        symbol=symbol, timeframe=timeframe, start=f"{seg_start:%Y-%m-%d}", end=f"{seg_end:%Y-%m-%d}", source=source,
+                    )
                 )
                 try:
                     df_new, used_source = self._fetch(symbol, timeframe, seg_start, seg_end, log)
                 except DataError as exc:
                     if meta is not None:
-                        log.warn(f"{exc}. Using cached data only.")
+                        log.warn(tr("{error}. Using cached data only.", error=exc))
                         continue
                     raise
                 n = self.store.upsert_candles(symbol, timeframe, df_new)
-                log.info(f"Stored {n:,} candles in cache")
+                log.info(tr("Stored {n} candles in cache", n=num(n)))
                 fetched_any = fetched_any or n > 0
                 cov_start = min(_ts(seg_start), meta.coverage_start) if meta else _ts(seg_start)
                 cov_end = max(_ts(seg_end), meta.coverage_end) if meta else _ts(seg_end)
@@ -148,9 +152,10 @@ class MarketData:
             df = self.store.load_candles(symbol, timeframe, _ts(start_dt), _ts(end_dt))
         if df.empty:
             raise DataError(
-                f"No data for {symbol} ({timeframe}) between {start_dt:%Y-%m-%d} and {end_dt:%Y-%m-%d}"
+                tr("No data for {symbol} ({timeframe}) between {start} and {end}",
+                   symbol=symbol, timeframe=timeframe, start=f"{start_dt:%Y-%m-%d}", end=f"{end_dt:%Y-%m-%d}")
             )
-        log.info(f"{len(df):,} candles ready ({df.index[0]:%Y-%m-%d} → {df.index[-1]:%Y-%m-%d})")
+        log.info(tr("{n} candles ready ({start} → {end})", n=num(len(df)), start=f"{df.index[0]:%Y-%m-%d}", end=f"{df.index[-1]:%Y-%m-%d}"))
         return df
 
     # -------------------------------------------------------------------- cache

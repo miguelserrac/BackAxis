@@ -77,3 +77,19 @@ def test_cache_endpoints(client):
     assert client.get("/api/symbols/search", params={"q": "aap", "online": False}).json()[0]["cached"]
     client.delete("/api/cache/series", params={"symbol": "AAPL", "timeframe": "1d"})
     assert client.get("/api/cache").json()["series"] == []
+
+
+def test_engine_messages_follow_accept_language(client):
+    es = {"Accept-Language": "es"}
+    body = client.post("/api/backtest", json=BASE, headers=es).json()
+    assert any("velas listas" in e["msg"] for e in body["log"])
+    err = client.post("/api/backtest", json=BASE | {"params": {"fast": 60, "slow": 20}}, headers=es).json()
+    assert err["detail"] == "El periodo rápido debe ser menor que el lento"
+    en = client.post("/api/backtest", json=BASE | {"params": {"fast": 60, "slow": 20}}).json()
+    assert en["detail"] == "Fast period must be shorter than slow period"
+    opt = client.post(
+        "/api/optimize",
+        json={"base": BASE, "x": {"key": "fast", "start": 5, "stop": 10, "step": 5}, "metric": "sharpe"},
+        headers=es,
+    ).json()
+    assert opt["mode"] == "secuencial"

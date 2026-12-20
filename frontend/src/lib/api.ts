@@ -1,3 +1,4 @@
+import { i18n, useI18n } from "../i18n";
 import { getBackendUrl } from "./tauri";
 import type {
   BacktestRequest,
@@ -32,7 +33,8 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
     const res = await fetch(url, {
       ...init,
       signal: init?.signal ?? ctrl.signal,
-      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+      // The engine translates its log lines and error messages to the UI language.
+      headers: { "Content-Type": "application/json", "Accept-Language": useI18n.getState().lang, ...(init?.headers ?? {}) },
     });
     if (!res.ok) {
       let detail = res.statusText;
@@ -52,8 +54,8 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
     return (await res.json()) as T;
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    if ((err as Error).name === "AbortError") throw new ApiError("Request timed out", 0);
-    throw new ApiError("Engine not reachable. It may still be starting.", 0);
+    if ((err as Error).name === "AbortError") throw new ApiError(i18n().t("errors.timeout"), 0);
+    throw new ApiError(i18n().t("errors.unreachable"), 0);
   } finally {
     clearTimeout(timer);
   }

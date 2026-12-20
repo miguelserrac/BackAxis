@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { i18n } from "../i18n";
 import { api } from "../lib/api";
 import { isoDate } from "../lib/format";
 import type {
@@ -75,6 +76,7 @@ interface AppState {
   engine: EngineStatus;
   engineVersion: string | null;
   result: BacktestResult | null;
+  runId: number;
   running: boolean;
   error: string | null;
   sideOpen: boolean;
@@ -148,6 +150,7 @@ export const useApp = create<AppState>()(
       engine: "starting",
       engineVersion: null,
       result: null,
+      runId: 0,
       running: false,
       error: null,
       sideOpen: true,
@@ -214,21 +217,22 @@ export const useApp = create<AppState>()(
         if (override) s.setConfig(override);
         const config = { ...get().config };
         if (!config.symbol.trim()) {
-          s.toast({ kind: "error", title: "Select a symbol first" });
+          s.toast({ kind: "error", title: i18n().t("toast.selectSymbol") });
           return;
         }
         const req = buildRequest(config, get().strategies);
         set({ running: true, error: null, view: "backtest", focusTrade: null });
-        s.log("backtest", `▶ Running ${req.symbol} ${req.timeframe} · ${req.strategy}`);
+        const tr = i18n();
+        s.log("backtest", tr.t("console.running", { symbol: req.symbol, tf: req.timeframe, strategy: tr.strategyName(req.strategy) }));
         try {
           const result = await api.backtest(req);
-          set({ result, running: false });
+          set((st) => ({ result, running: false, runId: st.runId + 1 }));
           get().log("backtest", result.log);
         } catch (e) {
           const msg = (e as Error).message;
           set({ running: false, error: msg });
           get().log("backtest", msg, "error");
-          get().toast({ kind: "error", title: "Backtest failed", body: msg });
+          get().toast({ kind: "error", title: i18n().t("toast.backtestFailed"), body: msg });
         }
       },
     }),

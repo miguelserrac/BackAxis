@@ -20,9 +20,9 @@ export async function getBackendUrl(): Promise<string> {
 }
 
 /** Save a text file. Native "Save as" dialog in the desktop app, download in the browser. */
-export async function saveTextFile(defaultName: string, contents: string): Promise<string | null> {
+export async function saveTextFile(defaultName: string, contents: string, title?: string): Promise<string | null> {
   if (isTauri()) {
-    return invoke<string | null>("save_text_file", { defaultName, contents });
+    return invoke<string | null>("save_text_file", { defaultName, contents, title: title ?? null });
   }
   const blob = new Blob([contents], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);

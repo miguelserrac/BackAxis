@@ -1,5 +1,7 @@
 import { BarChart3, ChevronDown, ChevronUp, Download, Eraser, ListOrdered, Scale, Terminal } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useRef } from "react";
+import { useT } from "../../i18n";
 import { useExport } from "../../hooks/useExport";
 import type { Trade } from "../../lib/types";
 import { useApp } from "../../store/app";
@@ -11,6 +13,7 @@ import { MetricsPanel } from "./MetricsPanel";
 import { TradeLog } from "./TradeLog";
 
 export function BottomPanel() {
+  const { t } = useT();
   const result = useApp((s) => s.result);
   const running = useApp((s) => s.running);
   const open = useApp((s) => s.bottomOpen);
@@ -44,56 +47,72 @@ export function BottomPanel() {
   const intraday = !!result && result.request.timeframe !== "1d" && result.request.timeframe !== "1wk";
 
   return (
-    <div className="panel relative flex shrink-0 flex-col" style={{ height: open ? height : 37 }}>
-      {open && <div onPointerDown={startDrag} className="absolute inset-x-0 -top-1.5 z-10 h-3 cursor-row-resize" title="Drag to resize" />}
+    <motion.div
+      className="panel relative flex shrink-0 flex-col"
+      initial={false}
+      animate={{ height: open ? height : 37 }}
+      transition={drag.current ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 42 }}
+    >
+      {open && <div onPointerDown={startDrag} className="absolute inset-x-0 -top-1.5 z-10 h-3 cursor-row-resize" title={t("bottom.resize")} />}
       <Tabs
         value={tab}
         onChange={(t) => setTab(t)}
         tabs={[
-          { value: "trades", label: "Trade Log", icon: <ListOrdered className="h-3.5 w-3.5" />, count: result?.trades.length },
-          { value: "metrics", label: "Metrics", icon: <BarChart3 className="h-3.5 w-3.5" /> },
-          { value: "comparison", label: "vs Buy & Hold", icon: <Scale className="h-3.5 w-3.5" /> },
-          { value: "log", label: "Execution Log", icon: <Terminal className="h-3.5 w-3.5" /> },
+          { value: "trades", label: t("bottom.tradeLog"), icon: <ListOrdered className="h-3.5 w-3.5" />, count: result?.trades.length },
+          { value: "metrics", label: t("bottom.metrics"), icon: <BarChart3 className="h-3.5 w-3.5" /> },
+          { value: "comparison", label: t("bottom.vsBH"), icon: <Scale className="h-3.5 w-3.5" /> },
+          { value: "log", label: t("bottom.log"), icon: <Terminal className="h-3.5 w-3.5" /> },
         ]}
         right={
           <>
             {tab === "trades" && result && (
-              <IconButton label="Export trade log CSV (Ctrl+E)" onClick={() => doExport("trades")}>
+              <IconButton label={t("bottom.exportCsv")} onClick={() => doExport("trades")}>
                 <Download className="h-3.5 w-3.5" />
               </IconButton>
             )}
             {tab === "log" && (
-              <IconButton label="Clear log" onClick={clearConsole}>
+              <IconButton label={t("bottom.clearLog")} onClick={clearConsole}>
                 <Eraser className="h-3.5 w-3.5" />
               </IconButton>
             )}
-            <IconButton label={open ? "Collapse panel (Ctrl+J)" : "Expand panel (Ctrl+J)"} onClick={toggle}>
+            <IconButton label={open ? t("bottom.collapse") : t("bottom.expand")} onClick={toggle}>
               {open ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
             </IconButton>
           </>
         }
       />
       {open && (
-        <div className="min-h-0 flex-1">
-          {tab === "log" ? (
-            <ConsolePanel />
-          ) : running ? (
-            <div className="space-y-2 p-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-5" />
-              ))}
-            </div>
-          ) : !result ? (
-            <EmptyState icon={<ListOrdered className="h-5 w-5" />} title="No results yet" body="Run a backtest to populate the trade log and metrics." />
-          ) : tab === "trades" ? (
-            <TradeLog trades={result.trades} intraday={intraday} onSelect={onSelect} selected={focusTrade} />
-          ) : tab === "metrics" ? (
-            <MetricsPanel result={result} />
-          ) : (
-            <ComparisonTable m={result.metrics} />
-          )}
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`${tab}-${running ? "run" : result ? "res" : "empty"}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="h-full"
+            >
+              {tab === "log" ? (
+                <ConsolePanel />
+              ) : running ? (
+                <div className="space-y-2 p-3">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <Skeleton key={i} className="h-5" />
+                  ))}
+                </div>
+              ) : !result ? (
+                <EmptyState icon={<ListOrdered className="h-5 w-5" />} title={t("bottom.emptyTitle")} body={t("bottom.emptyBody")} />
+              ) : tab === "trades" ? (
+                <TradeLog trades={result.trades} intraday={intraday} onSelect={onSelect} selected={focusTrade} />
+              ) : tab === "metrics" ? (
+                <MetricsPanel result={result} />
+              ) : (
+                <ComparisonTable m={result.metrics} />
+              )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

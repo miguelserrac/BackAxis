@@ -35,7 +35,9 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 - **Realistic execution.** Signals computed on the close of bar *t* are filled at the **open of bar *t+1*** (no look-ahead bias). Commissions and slippage are configurable, and stop-loss / take-profit levels are resolved intrabar, gap-aware and conservative.
 - **Five ready-to-use strategies:** SMA/EMA crossover, RSI mean reversion, Bollinger Bands (reversion or breakout), MACD signal crossover and Donchian channel breakout.
 - **Institutional metrics:** total return, CAGR, Buy & Hold benchmark, alpha vs B&H, beta, max drawdown, volatility, Sharpe, Sortino, Calmar, win rate, profit factor, expectancy, exposure, trade count and average duration.
-- **Professional workspace:** a ribbon-style header, collapsible parameter panel, synchronized candlestick / oscillator / equity / drawdown panes, a virtualized trade log, a console, keyboard shortcuts, and a refined light theme (dark theme included).
+- **Editorial workspace:** a compact ribbon, collapsible parameter panel, a flat metrics band, synchronized candlestick / oscillator / equity / drawdown panes, a virtualized trade log, a console and keyboard shortcuts. Monochrome by default, with light and dark themes.
+- **Personalization:** switch the whole interface between **English** and **Spanish (Castilian)** at runtime (engine messages included), and pick an **accent color** (graphite, slate blue, emerald, indigo, bronze, burgundy or any custom color). Both choices apply instantly and persist.
+- **Fluid motion:** staggered result choreography, count-up KPIs, shared sliding indicators on navigation, tabs and selectors, and spring-based panels, all GPU-friendly (`transform`/`opacity`) and respecting the OS "reduce motion" setting.
 - **Strategy lab:** compare up to 12 strategies or assets side by side, and run multi-core **grid-search optimization** with an interactive Sharpe/return **heatmap**.
 - **Native and light.** A Tauri v2 (Rust) shell with a small memory footprint. The Python engine runs as a managed background sidecar that starts with the app and is always shut down with it.
 
@@ -47,7 +49,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 | **Compare** | Run several strategies and/or assets in parallel and overlay their growth-of-100 curves (linear or log scale), with the best value in each metric column highlighted. |
 | **Optimize** | 1D or 2D parameter grid search on all CPU cores. The heatmap supports Sharpe, return, CAGR, alpha, Sortino, Calmar, drawdown, win rate and more. Click a cell to apply its parameters and open the full backtest. |
 | **Data & History** | Inspect the SQLite cache (series, ranges, candle counts, size), refresh or delete series, and reopen saved backtests. |
-| **Settings** | Default capital, commission, slippage, position size and crypto exchange; theme; cache maintenance. |
+| **Settings** | Language (EN/ES), theme, accent color; default capital, commission, slippage, position size and crypto exchange; cache maintenance. |
 
 <table>
   <tr>
@@ -84,6 +86,7 @@ flowchart LR
         C[lightweight-charts<br/>synced panes]
         R[Recharts<br/>compare · histograms]
         S[Zustand store<br/>persisted workspace]
+        I[i18n EN/ES<br/>accent theming]
     end
     subgraph Engine["Python engine sidecar (FastAPI + uvicorn)"]
         A[REST API on 127.0.0.1]
@@ -105,7 +108,7 @@ flowchart LR
 
 - **`src-tauri/`**: the Rust shell. It picks a free localhost port, launches the engine with the per-user data directory and its own PID, exposes the engine URL and a native "Save as…" dialog to the UI, and kills the engine on exit. The engine also watches the parent PID, so it never outlives a crashed shell.
 - **`backend/`**: the quantitative engine. Indicators and signals are fully vectorized. The simulator iterates over *trades* rather than bars, resolving each trade window with numpy searches, and builds the equity curve with array operations. Grid searches ship the data to every worker once (pool initializer) and evaluate combinations across all cores.
-- **`frontend/`**: the workspace UI. Charts are imperatively managed (no React re-render on crosshair moves), long trade logs are virtualized with `@tanstack/react-virtual`, and state lives in selector-based Zustand stores to avoid unnecessary renders.
+- **`frontend/`**: the workspace UI. Charts are imperatively managed (no React re-render on crosshair moves), long trade logs are virtualized with `@tanstack/react-virtual`, state lives in selector-based Zustand stores to avoid unnecessary renders, translations live in typed dictionaries (`frontend/src/i18n/en.ts`, `es.ts`; a missing Spanish key is a compile error), and accent colors are CSS variables derived at runtime (`frontend/src/lib/appearance.ts`). Animations use `motion` (Framer Motion).
 
 ### Repository layout
 

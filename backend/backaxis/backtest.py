@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +12,7 @@ import pandas as pd
 
 from .data import MarketData
 from .data.cache import to_unix
+from .i18n import num, tr
 from .engine import EngineConfig, SimulationResult, simulate
 from .logbook import RunLog
 from .metrics import compute_metrics, drawdown
@@ -79,19 +81,25 @@ def run_backtest(md: MarketData, req: BacktestRequest) -> dict:
     t0 = time.perf_counter()
     strategy = get_strategy(req.strategy)
     params = strategy.resolve_params(req.params)
-    log.info(f"Backtest {req.symbol} · {req.timeframe} · {strategy.name} {params}")
+    log.info(tr("Backtest {symbol} · {timeframe} · {strategy} {params}", symbol=req.symbol, timeframe=req.timeframe, strategy=tr(strategy.name), params=params))
     df = md.get_candles(req.symbol, req.timeframe, req.start, req.end, refresh=req.refresh, log=log)
     t_data = time.perf_counter()
     cfg = req.engine_config()
     signals, sim, metrics = run_core(df, req.strategy, params, cfg)
     t_sim = time.perf_counter()
     log.info(
-        f"Signals: {int(signals.entries.sum())} entries / {int(signals.exits.sum())} exits · "
-        f"commission {req.commission_pct}% · slippage {req.slippage_pct}%"
+        tr(
+            "Signals: {entries} entries / {exits} exits · commission {commission}% · slippage {slippage}%",
+            entries=int(signals.entries.sum()), exits=int(signals.exits.sum()),
+            commission=req.commission_pct, slippage=req.slippage_pct,
+        )
     )
     log.success(
-        f"{metrics['total_trades']} trades · return {metrics['total_return_pct']:.2f}% · "
-        f"data {1000 * (t_data - t0):.0f} ms · engine {1000 * (t_sim - t_data):.1f} ms"
+        tr(
+            "{trades} trades · return {ret}% · data {data} ms · engine {engine} ms",
+            trades=metrics["total_trades"], ret=num(metrics["total_return_pct"], 2),
+            data=num(1000 * (t_data - t0)), engine=num(1000 * (t_sim - t_data), 1),
+        )
     )
     out = serialize(df, signals, sim, metrics)
     out["request"] = req.model_dump() | {"params": params}
@@ -135,8 +143,9 @@ def run_compare(md: MarketData, req: CompareRequest) -> dict:
             return {"key": f"s{i}", "label": label, "ok": False, "error": str(exc), "symbol": run.symbol,
                     "strategy": strategy.name, "params": params, "log": log.entries}
 
+    ctx = contextvars.copy_context()  # keep the request language inside worker threads
     with ThreadPoolExecutor(max_workers=min(6, len(req.runs))) as pool:
-        results = list(pool.map(one, enumerate(req.runs)))
+        results = list(pool.map(lambda item: ctx.copy().run(one, item), enumerate(req.runs)))
 
     curves: dict[str, pd.Series] = {}
     seen_bench: set[str] = set()

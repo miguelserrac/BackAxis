@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
 
+from ..i18n import tr
 from .cache import empty_ohlcv, to_unix
 
 TIMEFRAMES: dict[str, int] = {
@@ -94,7 +95,7 @@ def fetch_yfinance(symbol: str, timeframe: str, start: datetime, end: datetime) 
             raise_errors=True,
         )
     except Exception as exc:  # network errors, delisted tickers, rate limits...
-        raise DataError(f"Yahoo Finance request failed for {symbol}: {exc}") from exc
+        raise DataError(tr("Yahoo Finance request failed for {symbol}: {error}", symbol=symbol, error=exc)) from exc
     if raw is None or raw.empty:
         return empty_ohlcv()
     raw = raw.rename(columns=str.lower)
@@ -128,7 +129,7 @@ def _make_exchange(name: str):
     import ccxt  # imported lazily: heavy module
 
     if not hasattr(ccxt, name):
-        raise DataError(f"Unknown exchange '{name}'")
+        raise DataError(tr("Unknown exchange '{name}'", name=name))
     return getattr(ccxt, name)({"enableRateLimit": True, "timeout": 20_000})
 
 
@@ -184,7 +185,7 @@ def fetch_ccxt(
             errors.append(f"{name}: {type(exc).__name__} {msg[:160]}")
             # Symbol simply not listed: try the next exchange as well.
             continue
-    raise DataError("Crypto data unavailable. " + " | ".join(errors))
+    raise DataError(tr("Crypto data unavailable. {details}", details=" | ".join(errors)))
 
 
 # --------------------------------------------------------------------------- CSV
@@ -196,14 +197,14 @@ def parse_csv(content: str) -> pd.DataFrame:
     try:
         df = pd.read_csv(io.StringIO(content), sep=None, engine="python")
     except Exception as exc:
-        raise DataError(f"Could not read CSV: {exc}") from exc
+        raise DataError(tr("Could not read CSV: {error}", error=exc)) from exc
     cols = {c.lower().strip(): c for c in df.columns}
     date_col = next((cols[c] for c in _DATE_COLS if c in cols), None)
     if date_col is None:
-        raise DataError("CSV must contain a date/datetime/timestamp column")
+        raise DataError(tr("CSV must contain a date/datetime/timestamp column"))
     missing = [c for c in ("open", "high", "low", "close") if c not in cols]
     if missing:
-        raise DataError(f"CSV is missing columns: {', '.join(missing)}")
+        raise DataError(tr("CSV is missing columns: {columns}", columns=", ".join(missing)))
     raw_dates = df[date_col]
     if pd.api.types.is_numeric_dtype(raw_dates):
         unit = "ms" if raw_dates.abs().max() > 1e11 else "s"
@@ -223,7 +224,7 @@ def parse_csv(content: str) -> pd.DataFrame:
     out = out[out.index.notna()]
     out = _clean(out)
     if out.empty:
-        raise DataError("CSV contains no valid rows")
+        raise DataError(tr("CSV contains no valid rows"))
     return out
 
 

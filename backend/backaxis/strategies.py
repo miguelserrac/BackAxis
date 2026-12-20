@@ -14,6 +14,7 @@ from typing import Any, Callable
 import pandas as pd
 
 from . import indicators as ind
+from .i18n import tr
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,9 @@ class Param:
 class Signals:
     entries: pd.Series
     exits: pd.Series
-    overlays: list[dict] = field(default_factory=list)  # lines drawn on the price chart
+    # Lines drawn on the price chart. Colors are semantic tokens resolved by the UI
+    # theme: ind1, ind2, muted, pos, neg (a hex value is also accepted).
+    overlays: list[dict] = field(default_factory=list)
     oscillator: dict | None = None  # optional lower pane (RSI, MACD...)
 
 
@@ -71,7 +74,7 @@ class Strategy:
         params = self.resolve_params(raw_params)
         err = self.validate(params)
         if err:
-            raise ValueError(err)
+            raise ValueError(tr(err))
         sig = self.fn(df, params)
         sig.entries = sig.entries.reindex(df.index).fillna(False).astype(bool)
         sig.exits = sig.exits.reindex(df.index).fillna(False).astype(bool)
@@ -99,8 +102,8 @@ def _ma_cross(df: pd.DataFrame, p: dict) -> Signals:
         entries=ind.cross_above(fast, slow),
         exits=ind.cross_below(fast, slow),
         overlays=[
-            _line(f"{p['ma_type']} {p['fast']}", fast, "#2f6bff"),
-            _line(f"{p['ma_type']} {p['slow']}", slow, "#f59e0b"),
+            _line(f"{p['ma_type']} {p['fast']}", fast, "ind1"),
+            _line(f"{p['ma_type']} {p['slow']}", slow, "ind2"),
         ],
     )
 
@@ -112,7 +115,7 @@ def _rsi_reversion(df: pd.DataFrame, p: dict) -> Signals:
         exits=ind.cross_above(r, float(p["overbought"])),
         oscillator={
             "name": f"RSI {p['period']}",
-            "lines": [_line("RSI", r, "#7c3aed")],
+            "lines": [_line("RSI", r, "ind1")],
             "levels": [float(p["oversold"]), float(p["overbought"])],
         },
     )
@@ -131,9 +134,9 @@ def _bollinger(df: pd.DataFrame, p: dict) -> Signals:
         entries=entries,
         exits=exits,
         overlays=[
-            _line("Upper", upper, "#94a3b8", "dashed"),
-            _line("Middle", mid, "#64748b"),
-            _line("Lower", lower, "#94a3b8", "dashed"),
+            _line("Upper", upper, "muted", "dashed"),
+            _line("Middle", mid, "ind1"),
+            _line("Lower", lower, "muted", "dashed"),
         ],
     )
 
@@ -148,7 +151,7 @@ def _macd(df: pd.DataFrame, p: dict) -> Signals:
         exits=ind.cross_below(line, sig),
         oscillator={
             "name": f"MACD {p['fast']}/{p['slow']}/{p['signal']}",
-            "lines": [_line("MACD", line, "#2f6bff"), _line("Signal", sig, "#f59e0b")],
+            "lines": [_line("MACD", line, "ind1"), _line("Signal", sig, "ind2")],
             "histogram": hist,
             "levels": [0.0],
         },
@@ -163,8 +166,8 @@ def _donchian(df: pd.DataFrame, p: dict) -> Signals:
         entries=(c > upper),
         exits=(c < lower),
         overlays=[
-            _line(f"High {p['entry_period']}", upper, "#16a34a", "dashed"),
-            _line(f"Low {p['exit_period']}", lower, "#dc2626", "dashed"),
+            _line(f"High {p['entry_period']}", upper, "pos", "dashed"),
+            _line(f"Low {p['exit_period']}", lower, "neg", "dashed"),
         ],
     )
 
@@ -244,4 +247,4 @@ def get_strategy(strategy_id: str) -> Strategy:
     try:
         return STRATEGIES[strategy_id]
     except KeyError as exc:
-        raise ValueError(f"Unknown strategy '{strategy_id}'") from exc
+        raise ValueError(tr("Unknown strategy '{id}'", id=strategy_id)) from exc

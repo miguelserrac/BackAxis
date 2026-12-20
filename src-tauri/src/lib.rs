@@ -162,11 +162,16 @@ fn engine_log_path(engine: State<'_, Engine>) -> String {
 
 /// Native "Save as…" dialog followed by a UTF-8 write. Returns the chosen path.
 #[tauri::command]
-async fn save_text_file(app: AppHandle, default_name: String, contents: String) -> Result<Option<String>, String> {
+async fn save_text_file(
+    app: AppHandle,
+    default_name: String,
+    contents: String,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
     let picked = app
         .dialog()
         .file()
-        .set_title("Export")
+        .set_title(title.as_deref().unwrap_or("Export"))
         .set_file_name(&default_name)
         .add_filter("CSV", &["csv"])
         .blocking_save_file();

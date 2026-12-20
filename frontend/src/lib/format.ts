@@ -1,17 +1,26 @@
-const nf = (min: number, max: number) =>
-  new Intl.NumberFormat("en-US", { minimumFractionDigits: min, maximumFractionDigits: max });
+import { currentLocale, i18n } from "../i18n";
 
-const NF2 = nf(2, 2);
-const NF0 = nf(0, 0);
+const cache = new Map<string, Intl.NumberFormat>();
+/** Cached number formatter for the active UI language (en-US / es-ES). */
+const nf = (min: number, max: number, extra?: Intl.NumberFormatOptions) => {
+  const locale = currentLocale();
+  const key = `${locale}|${min}|${max}|${JSON.stringify(extra ?? {})}`;
+  let f = cache.get(key);
+  if (!f) {
+    f = new Intl.NumberFormat(locale, { minimumFractionDigits: min, maximumFractionDigits: max, ...extra });
+    cache.set(key, f);
+  }
+  return f;
+};
 
 export const fmt = {
   num(v: number | null | undefined, digits = 2): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-    return digits === 2 ? NF2.format(v) : nf(digits, digits).format(v);
+    return nf(digits, digits).format(v);
   },
   int(v: number | null | undefined): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-    return NF0.format(v);
+    return nf(0, 0).format(v);
   },
   pct(v: number | null | undefined, digits = 2, signed = true): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
@@ -21,15 +30,16 @@ export const fmt = {
   money(v: number | null | undefined, digits = 2): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     const sign = v < 0 ? "-" : "";
-    return `${sign}$${nf(digits, digits).format(Math.abs(v))}`;
+    const body = nf(digits, digits).format(Math.abs(v));
+    return currentLocale() === "es-ES" ? `${sign}${body} $` : `${sign}$${body}`;
   },
   compact(v: number): string {
-    return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+    return nf(0, 1, { notation: "compact" }).format(v);
   },
   price(v: number | null | undefined): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     const a = Math.abs(v);
-    const d = a >= 1000 ? 2 : a >= 1 ? 2 : a >= 0.01 ? 4 : 6;
+    const d = a === 0 || a >= 1 ? 2 : a >= 0.01 ? 4 : 6;
     return nf(d, d).format(v);
   },
   bytes(b: number): string {
@@ -52,11 +62,12 @@ export const fmt = {
     return `${Math.round(seconds / 60)}m`;
   },
   ago(ts: number): string {
+    const { t } = i18n();
     const s = Date.now() / 1000 - ts;
-    if (s < 60) return "just now";
-    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-    return `${Math.floor(s / 86400)} d ago`;
+    if (s < 60) return t("time.justNow");
+    if (s < 3600) return t("time.minAgo", { n: Math.floor(s / 60) });
+    if (s < 86400) return t("time.hAgo", { n: Math.floor(s / 3600) });
+    return t("time.dAgo", { n: Math.floor(s / 86400) });
   },
 };
 

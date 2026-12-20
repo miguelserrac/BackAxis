@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { i18n } from "../i18n";
 import { api } from "../lib/api";
 import { useApp } from "../store/app";
 
@@ -17,7 +18,7 @@ export function useBootstrap() {
         failures = 0;
         if (engine !== "online") {
           setEngine("online", h.version);
-          log("engine", `Engine online · v${h.version} · Python ${h.python} · ${h.db_path}`, "success");
+          log("engine", i18n().t("console.engineOnline", { v: h.version, py: h.python, db: h.db_path }), "success");
         }
         if (!loaded) {
           const [strategies, settings] = await Promise.all([api.strategies(), api.settings()]);
@@ -31,7 +32,7 @@ export function useBootstrap() {
         const state = useApp.getState().engine;
         if (state === "online" || (state === "starting" && failures > 40)) {
           setEngine("offline");
-          log("engine", "Engine not reachable", "error");
+          log("engine", i18n().t("console.engineDown"), "error");
         }
       }
       if (!cancelled) timer = setTimeout(tick, loaded && useApp.getState().engine === "online" ? 8000 : 500);

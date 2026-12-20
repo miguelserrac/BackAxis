@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { motion } from "motion/react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
 export function Label({ children, hint, htmlFor }: { children: ReactNode; hint?: ReactNode; htmlFor?: string }) {
   return (
@@ -12,7 +13,7 @@ export function Label({ children, hint, htmlFor }: { children: ReactNode; hint?:
 }
 
 const inputBase =
-  "focus-ring w-full rounded-md border border-line bg-surface-solid text-ink outline-none transition-[border-color,box-shadow] hover:border-line-strong";
+  "focus-ring w-full rounded-[5px] border border-line bg-surface-solid text-ink outline-none transition-[border-color,box-shadow] hover:border-line-strong";
 
 interface NumberInputProps {
   value: number;
@@ -146,15 +147,14 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={clsx(
-        "focus-ring relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors",
-        checked ? "border-accent bg-accent" : "border-line-strong bg-surface-3",
+        "focus-ring relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border p-px transition-colors duration-200",
+        checked ? "justify-end border-accent bg-accent" : "justify-start border-line-strong bg-surface-3",
       )}
     >
-      <span
-        className={clsx(
-          "inline-block h-3 w-3 rounded-full bg-white shadow transition-transform",
-          checked ? "translate-x-3" : "translate-x-0.5",
-        )}
+      <motion.span
+        layout
+        transition={{ type: "spring", stiffness: 700, damping: 32 }}
+        className={clsx("inline-block h-3 w-3 rounded-full shadow-sm", checked ? "bg-[var(--accent-contrast)]" : "bg-surface-solid")}
       />
     </button>
   );
@@ -171,25 +171,34 @@ export function Segmented<T extends string>({
   options: { value: T; label: ReactNode; title?: string }[];
   size?: "sm" | "md";
 }) {
+  const id = useId();
   return (
-    <div className="inline-flex rounded-md border border-line bg-surface-2 p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          title={o.title}
-          onClick={() => onChange(o.value)}
-          className={clsx(
-            "rounded-[5px] font-medium transition-all",
-            size === "sm" ? "h-6 px-2 text-[11px]" : "h-[26px] px-2.5 text-xs",
-            value === o.value
-              ? "bg-surface-solid text-ink shadow-[0_1px_2px_rgba(16,24,40,.12)] ring-1 ring-line"
-              : "text-ink-3 hover:text-ink",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
+    <div className="inline-flex rounded-[6px] border border-line bg-surface-2 p-0.5">
+      {options.map((o) => {
+        const active = value === o.value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            title={o.title}
+            onClick={() => onChange(o.value)}
+            className={clsx(
+              "relative rounded-[4px] font-medium transition-colors duration-150",
+              size === "sm" ? "h-6 px-2 text-[11px]" : "h-[26px] px-2.5 text-xs",
+              active ? "text-ink" : "text-ink-3 hover:text-ink-2",
+            )}
+          >
+            {active && (
+              <motion.span
+                layoutId={`seg-${id}`}
+                transition={{ type: "spring", stiffness: 520, damping: 38 }}
+                className="absolute inset-0 rounded-[4px] bg-surface-solid shadow-[0_1px_2px_rgba(0,0,0,.08)] ring-1 ring-line"
+              />
+            )}
+            <span className="relative">{o.label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
