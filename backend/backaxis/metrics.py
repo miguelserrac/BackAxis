@@ -71,17 +71,29 @@ def cagr(start_value: float, end_value: float, years: float) -> float | None:
     return float((end_value / start_value) ** (1.0 / years) - 1.0)
 
 
+def _streaks(flags: list[bool]) -> tuple[int, int]:
+    best_w = best_l = cur_w = cur_l = 0
+    for f in flags:
+        if f:
+            cur_w, cur_l = cur_w + 1, 0
+        else:
+            cur_w, cur_l = 0, cur_l + 1
+        best_w, best_l = max(best_w, cur_w), max(best_l, cur_l)
+    return best_w, best_l
+
+
 def compute_metrics(
     equity: pd.Series,
     benchmark: pd.Series,
     trades: Iterable[Trade],
     initial_capital: float,
     position: pd.Series | None = None,
+    ppy: float | None = None,
 ) -> dict:
     trades = list(trades)
     idx = equity.index
     yrs = years_between(idx)
-    ppy = periods_per_year(idx)
+    ppy = float(ppy) if ppy else periods_per_year(idx)
     rets = equity.pct_change().iloc[1:]
     bench_rets = benchmark.pct_change().iloc[1:]
 
@@ -114,7 +126,7 @@ def compute_metrics(
 
     exposure = None
     if position is not None and len(position):
-        exposure = float((position > 0).mean())
+        exposure = float((position != 0).mean())
 
     out = {
         "initial_capital": initial_capital,
@@ -152,4 +164,45 @@ def compute_metrics(
         "bars": int(len(equity)),
         "periods_per_year": ppy,
     }
+    out.update(_pro_metrics(equity, rets, trades, final, initial_capital, len(wins), len(trades), gross_profit, gross_loss))
     return {k: (_finite(v) if isinstance(v, float) else v) for k, v in out.items()}
+
+
+def _pro_metrics(equity: pd.Series, rets: pd.Series, trades: list[Trade], final: float, initial: float,
+                 n_wins: int, n_trades: int, gross_profit: float, gross_loss: float) -> dict:
+    r = rets.dropna().to_numpy()
+    out: dict = {}
+    pos, neg = r[r > 0].sum(), -r[r < 0].sum()
+    out["omega"] = float(pos / neg) if neg > 0 else None
+    dd_pct = (equity / equity.cummax() - 1.0).to_numpy() * 100.0
+    out["ulcer_index"] = float(np.sqrt(np.mean(dd_pct**2))) if len(dd_pct) else None
+    max_dd_cash = float((equity.cummax() - equity).max()) if len(equity) else 0.0
+    out["recovery_factor"] = float((final - initial) / max_dd_cash) if max_dd_cash > 0 else None
+    if len(r) > 2:
+        out["var_95_pct"] = float(np.percentile(r, 5) * 100.0)
+        out["var_99_pct"] = float(np.percentile(r, 1) * 100.0)
+        tail = r[r <= np.percentile(r, 5)]
+        out["cvar_95_pct"] = float(tail.mean() * 100.0) if len(tail) else None
+        sd = r.std(ddof=0)
+        out["skewness"] = float(((r - r.mean()) ** 3).mean() / sd**3) if sd > 0 else None
+        out["kurtosis"] = float(((r - r.mean()) ** 4).mean() / sd**4 - 3.0) if sd > 0 else None
+    else:
+        out.update(var_95_pct=None, var_99_pct=None, cvar_95_pct=None, skewness=None, kurtosis=None)
+    rs = np.array([t.r_multiple for t in trades if t.r_multiple is not None], dtype=float)
+    basis = rs if len(rs) >= 2 else np.array([t.return_pct for t in trades], dtype=float)
+    out["sqn"] = float(np.sqrt(len(basis)) * basis.mean() / basis.std(ddof=1)) if len(basis) >= 2 and basis.std(ddof=1) > 0 else None
+    out["expectancy_r"] = float(rs.mean()) if len(rs) else None
+    n_losses = n_trades - n_wins
+    avg_win = gross_profit / n_wins if n_wins else None
+    avg_loss = gross_loss / n_losses if n_losses else None
+    out["payoff_ratio"] = float(avg_win / avg_loss) if avg_win and avg_loss else None
+    if n_trades and out["payoff_ratio"]:
+        w = n_wins / n_trades
+        out["kelly_pct"] = float((w - (1 - w) / out["payoff_ratio"]) * 100.0)
+    else:
+        out["kelly_pct"] = None
+    out["max_consec_wins"], out["max_consec_losses"] = _streaks([t.pnl > 0 for t in trades])
+    out["long_trades"] = sum(1 for t in trades if t.direction == 1)
+    out["short_trades"] = sum(1 for t in trades if t.direction == -1)
+    out["total_financing"] = float(sum(t.financing for t in trades))
+    return out

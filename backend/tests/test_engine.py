@@ -66,8 +66,8 @@ def test_future_data_does_not_change_past_results():
     tampered["low"] = tampered[["open", "low", "close"]].min(axis=1)
     cfg = EngineConfig(stop_loss=0.05, take_profit=0.1)
     for sid in STRATEGIES:
-        _, a, _ = run_core(df, sid, {}, cfg)
-        _, b, _ = run_core(tampered, sid, {}, cfg)
+        _, a, _ = run_core(df, STRATEGIES[sid], {}, cfg)
+        _, b, _ = run_core(tampered, STRATEGIES[sid], {}, cfg)
         # Equity up to the close of bar k-1 only depends on data up to bar k-1.
         pd.testing.assert_series_equal(a.equity.iloc[:k], b.equity.iloc[:k], check_names=False, obj=sid)
         closed_a = [t.to_dict() for t in a.trades if t.exit_index < k]
@@ -89,7 +89,7 @@ def test_truncated_history_gives_identical_signals():
 def test_entries_always_follow_their_signal_bar():
     df = make_ohlcv(800)
     for sid in STRATEGIES:
-        signals, res, _ = run_core(df, sid, {}, EngineConfig())
+        signals, res, _ = run_core(df, STRATEGIES[sid], {}, EngineConfig())
         for t in res.trades:
             assert t.entry_index == t.signal_index + 1
             assert signals.entries.iloc[t.signal_index]
@@ -135,7 +135,7 @@ def test_no_reentry_until_new_signal_after_stop():
 
 def test_commission_and_slippage_reduce_returns():
     df = make_ohlcv(600)
-    _, _, m0 = run_core(df, "ma_cross", {"fast": 10, "slow": 30}, EngineConfig(commission=0, slippage=0))
-    _, _, m1 = run_core(df, "ma_cross", {"fast": 10, "slow": 30}, EngineConfig(commission=0.002, slippage=0.002))
+    _, _, m0 = run_core(df, STRATEGIES["ma_cross"], {"fast": 10, "slow": 30}, EngineConfig(commission=0, slippage=0))
+    _, _, m1 = run_core(df, STRATEGIES["ma_cross"], {"fast": 10, "slow": 30}, EngineConfig(commission=0.002, slippage=0.002))
     assert m1["total_trades"] == m0["total_trades"] > 0
     assert m1["total_return_pct"] < m0["total_return_pct"]

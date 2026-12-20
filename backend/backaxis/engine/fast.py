@@ -22,15 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-
-@dataclass(frozen=True)
-class EngineConfig:
-    initial_capital: float = 10_000.0
-    commission: float = 0.001  # fraction of notional (0.001 = 0.1 %)
-    slippage: float = 0.0005  # fraction of price
-    position_size: float = 1.0  # fraction of equity committed per trade
-    stop_loss: float | None = None  # fraction below entry, e.g. 0.05
-    take_profit: float | None = None  # fraction above entry, e.g. 0.10
+from .config import EngineConfig
 
 
 @dataclass
@@ -50,6 +42,15 @@ class Trade:
     return_pct: float
     bars_held: int
     exit_reason: str
+    direction: int = 1  # +1 long, -1 short
+    mae: float = 0.0  # maximum adverse excursion (fraction of entry, <= 0)
+    mfe: float = 0.0  # maximum favourable excursion (fraction of entry, >= 0)
+    r_multiple: float | None = None
+    financing: float = 0.0
+    partial_exits: int = 0
+    initial_stop: float | None = None
+    initial_target: float | None = None
+    equity_at_entry: float = 0.0
 
     @property
     def commission(self) -> float:
@@ -69,6 +70,15 @@ class Trade:
             "bars_held": self.bars_held,
             "duration_s": int((self.exit_time - self.entry_time).total_seconds()),
             "exit_reason": self.exit_reason,
+            "direction": self.direction,
+            "mae_pct": self.mae * 100.0,
+            "mfe_pct": self.mfe * 100.0,
+            "r_multiple": self.r_multiple,
+            "financing": self.financing,
+            "partial_exits": self.partial_exits,
+            "initial_stop": self.initial_stop,
+            "initial_target": self.initial_target,
+            "equity_at_entry": self.equity_at_entry,
         }
 
 
@@ -78,9 +88,10 @@ class SimulationResult:
     position: pd.Series  # shares held at each bar close
     trades: list[Trade] = field(default_factory=list)
     benchmark: pd.Series | None = None
+    events: list[dict] = field(default_factory=list)
 
 
-def simulate(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: EngineConfig) -> SimulationResult:
+def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: EngineConfig) -> SimulationResult:
     n = len(df)
     index = df.index
     if n == 0:
@@ -171,6 +182,11 @@ def simulate(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: Engine
         cash += proceeds - exit_fee
         pnl = (proceeds - exit_fee) - cost
 
+        win_lo = float(lo[ei : exit_bar + 1].min())
+        win_hi = float(h[ei : exit_bar + 1].max())
+        if reason in ("Stop-Loss", "Take-Profit"):
+            win_lo, win_hi = max(win_lo, min(exit_raw, raw_entry)), min(win_hi, max(exit_raw, raw_entry))
+        risk_unit = raw_entry * sl if sl else None
         shares_at_close[ei:exit_bar] = shares
         cash_events[ei] = cash_after_entry
         cash_events[exit_bar] = cash
@@ -192,6 +208,12 @@ def simulate(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: Engine
                 return_pct=pnl / cost if cost else 0.0,
                 bars_held=exit_bar - ei,
                 exit_reason=reason,
+                mae=min(0.0, win_lo / raw_entry - 1.0),
+                mfe=max(0.0, win_hi / raw_entry - 1.0),
+                r_multiple=(pnl / (risk_unit * shares)) if risk_unit else None,
+                initial_stop=raw_entry * (1.0 - sl) if sl else None,
+                initial_target=raw_entry * (1.0 + tp) if tp else None,
+                equity_at_entry=cash_after_entry + shares * fill_entry + entry_fee,
             )
         )
         if reason == "End of data":

@@ -1,0 +1,171 @@
+"""Multi-asset portfolio backtester with rebalancing.
+
+Prices of every component are aligned on the union calendar (forward-filled,
+so markets closed on a given day simply contribute a zero return). Target
+weights are recomputed at each rebalance date using only data up to that date
+(inverse volatility uses trailing returns), and turnover pays commission +
+slippage. Between rebalances holdings drift with prices.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import math
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pandas as pd
+
+from .assets import periods_per_year, profile
+from .data import MarketData
+from .data.cache import to_unix
+from .i18n import num, tr
+from .logbook import RunLog
+from .metrics import compute_metrics
+from .schemas import PortfolioRequest
+
+
+def _rebalance_flags(index: pd.DatetimeIndex, rule: str) -> np.ndarray:
+    if rule in ("none", "threshold"):
+        return np.zeros(len(index), dtype=bool)
+    idx = index.tz_localize(None) if index.tz is not None else index
+    freq = {"monthly": "M", "quarterly": "Q", "annual": "Y"}[rule]
+    period = pd.Series(idx.to_period(freq), index=index)
+    # First bar of each new period (causal: no need to know the next bar's date).
+    flags = (period != period.shift(1)).to_numpy(copy=True)
+    flags[0] = False
+    return flags
+
+
+def run_portfolio(md: MarketData, req: PortfolioRequest) -> dict:
+    log = RunLog()
+    t0 = time.perf_counter()
+    symbols = list(dict.fromkeys(s.strip() for s in req.symbols if s.strip()))
+    ctx = contextvars.copy_context()
+
+    def load(sym: str):
+        return sym, md.get_candles(sym, req.timeframe, req.start, req.end, log=log)
+
+    frames: dict[str, pd.Series] = {}
+    with ThreadPoolExecutor(max_workers=min(6, len(symbols))) as pool:
+        for sym, df in pool.map(lambda s: ctx.copy().run(load, s), symbols):
+            frames[sym] = df["close"]
+    prices = pd.concat(frames, axis=1).sort_index().ffill().dropna()
+    if len(prices) < 30:
+        raise ValueError(tr("Not enough overlapping history between the selected assets"))
+    index = prices.index
+    n, k = prices.shape
+    px = prices.to_numpy()
+    rets = prices.pct_change().fillna(0.0)
+
+    if req.weighting == "manual" and req.weights and len(req.weights) == len(symbols):
+        manual = np.clip(np.asarray(req.weights, dtype=float), 0, None)
+        manual = manual / manual.sum() if manual.sum() > 0 else np.full(k, 1 / k)
+    else:
+        manual = np.full(k, 1 / k)
+
+    def target(i: int) -> np.ndarray:
+        if req.weighting != "inverse_vol":
+            return manual
+        window = rets.iloc[max(1, i - req.vol_lookback + 1) : i + 1]
+        vol = window.std().to_numpy()
+        if len(window) < 5 or not np.all(np.isfinite(vol)) or np.any(vol <= 0):
+            return np.full(k, 1 / k)
+        inv = 1.0 / vol
+        return inv / inv.sum()
+
+    cost_rate = (req.commission_pct + req.slippage_pct) / 100.0
+    flags = _rebalance_flags(index, req.rebalance)
+    equity = np.empty(n)
+    weights_hist: list[dict] = []
+    # Initial allocation on the first bar.
+    w0 = target(0)
+    capital = req.initial_capital
+    units = (capital * (1 - cost_rate) * w0) / px[0]
+    total_costs = capital * cost_rate
+    turnover = 1.0
+    equity[0] = float(units @ px[0])
+    weights_hist.append({"time": int(index[0].timestamp()), "weights": np.round(w0, 4).tolist()})
+    for i in range(1, n):
+        value = float(units @ px[i])
+        current_w = units * px[i] / value if value > 0 else np.zeros(k)
+        do = flags[i]
+        tgt = target(i) if (do or req.rebalance == "threshold") else None
+        if req.rebalance == "threshold" and tgt is not None:
+            do = bool(np.max(np.abs(current_w - tgt)) * 100 >= req.threshold_pct)
+        if do and value > 0:
+            trade = np.abs(tgt - current_w).sum() / 2
+            cost = value * trade * 2 * cost_rate
+            value -= cost
+            total_costs += cost
+            turnover += trade
+            units = value * tgt / px[i]
+            weights_hist.append({"time": int(index[i].timestamp()), "weights": np.round(tgt, 4).tolist()})
+        equity[i] = float(units @ px[i])
+
+    eq = pd.Series(equity, index=index)
+    prof = profile(symbols[0])
+    ppy = periods_per_year(index, 365 if any(profile(s).asset_class == "crypto" for s in symbols) else prof.trading_days)
+
+    bench_curve = None
+    if req.benchmark:
+        try:
+            b = md.get_candles(req.benchmark, req.timeframe, req.start, req.end, log=log)["close"]
+            b = b.reindex(b.index.union(index)).ffill().reindex(index)
+            bench_curve = (b / b.dropna().iloc[0] * req.initial_capital).bfill()
+        except Exception as exc:
+            log.warn(tr("Benchmark {symbol} unavailable: {error}", symbol=req.benchmark, error=exc))
+    bench_for_metrics = bench_curve if bench_curve is not None else pd.Series(
+        (prices / prices.iloc[0]).mean(axis=1).to_numpy() * req.initial_capital, index=index
+    )
+    metrics = compute_metrics(eq, bench_for_metrics, [], req.initial_capital, None, ppy)
+
+    # Risk and return contributions (using average weights over the period).
+    cov = rets.cov().to_numpy() * ppy
+    avg_w = np.mean([w["weights"] for w in weights_hist], axis=0) if req.rebalance != "none" else w0
+    port_var = float(avg_w @ cov @ avg_w)
+    risk_contrib = (avg_w * (cov @ avg_w)) / port_var if port_var > 0 else np.zeros(k)
+    ann_ret = rets.mean().to_numpy() * ppy
+    ret_contrib = avg_w * ann_ret
+    components = []
+    for j, sym in enumerate(symbols):
+        comp_eq = prices.iloc[:, j] / prices.iloc[0, j] * req.initial_capital
+        m = compute_metrics(comp_eq, comp_eq, [], req.initial_capital, None, ppy)
+        components.append(
+            {
+                "symbol": sym,
+                "avg_weight_pct": float(avg_w[j] * 100),
+                "risk_contribution_pct": float(risk_contrib[j] * 100),
+                "return_contribution_pct": float(ret_contrib[j] * 100),
+                "total_return_pct": m["total_return_pct"],
+                "cagr_pct": m["cagr_pct"],
+                "volatility_pct": m["volatility_pct"],
+                "max_drawdown_pct": m["max_drawdown_pct"],
+                "sharpe": m["sharpe"],
+            }
+        )
+    corr = rets.iloc[1:].corr().round(4).to_numpy()
+
+    step = max(1, math.ceil(n / 1500))
+    keep = np.r_[np.arange(0, n - 1, step), n - 1]
+    growth = (prices.iloc[keep] / prices.iloc[0] * 100).round(3)
+    elapsed = time.perf_counter() - t0
+    log.success(tr("Portfolio: {k} assets · {n} bars · return {ret}% · costs {costs}", k=k, n=n, ret=num(metrics["total_return_pct"], 2), costs=num(total_costs, 2)))
+    return {
+        "symbols": symbols,
+        "t": to_unix(index[keep]).tolist(),
+        "equity": np.round(equity[keep], 2).tolist(),
+        "growth": {sym: growth[sym].tolist() for sym in symbols},
+        "benchmark": None if bench_curve is None else np.round(bench_curve.to_numpy()[keep], 2).tolist(),
+        "benchmark_symbol": req.benchmark,
+        "metrics": metrics,
+        "components": components,
+        "correlation": corr.tolist(),
+        "weights_history": weights_hist[-120:],
+        "rebalances": len(weights_hist) - 1,
+        "turnover": float(turnover),
+        "total_costs": float(total_costs),
+        "elapsed_ms": elapsed * 1000,
+        "log": log.entries,
+    }

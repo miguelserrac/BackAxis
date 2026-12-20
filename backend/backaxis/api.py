@@ -2,30 +2,45 @@
 
 from __future__ import annotations
 
+import contextvars
 import platform
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
-from . import __version__
+from . import __version__, chart_indicators, registry, user_strategies
+from .assets import profile
 from .backtest import run_backtest, run_compare
+from .builder import BuilderSpec, catalog, compile_spec
 from .data import DataError, MarketData, Store
-from .i18n import set_language, tr
 from .data.providers import POPULAR_SYMBOLS, TIMEFRAMES, search_online
+from .i18n import set_language, tr
+from .logbook import RunLog
 from .optimizer import run_optimization
+from .portfolio import run_portfolio
 from .schemas import (
     BacktestRequest,
     CompareRequest,
     CsvImportRequest,
+    CustomStrategyRequest,
+    IndicatorsRequest,
+    MonteCarloRequest,
     OptimizeRequest,
+    PortfolioRequest,
+    RestoreRequest,
     SaveBacktestRequest,
     SeriesRef,
+    SnapshotUpdate,
+    WalkForwardRequest,
+    WatchlistRequest,
 )
-from .strategies import STRATEGIES
+from .validation import monte_carlo, walk_forward
 
 ALLOWED_ORIGINS_REGEX = (
     r"^(tauri://localhost|https?://tauri\.localhost|https?://(localhost|127\.0\.0\.1)(:\d+)?)$"
@@ -67,6 +82,8 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
 
     @app.exception_handler(ValueError)
     async def _value_error(_, exc: ValueError):
+        if isinstance(exc, ValidationError):
+            return JSONResponse(status_code=422, content={"detail": exc.errors(include_url=False, include_context=False)})
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     # ------------------------------------------------------------------ meta
@@ -83,11 +100,15 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
 
     @app.get("/api/strategies")
     def strategies() -> list[dict]:
-        return [s.describe() for s in STRATEGIES.values()]
+        return registry.list_all(get_store())
 
     @app.get("/api/timeframes")
     def timeframes() -> list[str]:
         return list(TIMEFRAMES)
+
+    @app.get("/api/assets/profile")
+    def asset_profile(symbol: str = Query(..., min_length=1, max_length=64)) -> dict:
+        return profile(symbol).to_dict()
 
     @lru_cache(maxsize=256)
     def _online(q: str) -> tuple:
@@ -119,23 +140,41 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     # ------------------------------------------------------------- backtests
     @app.post("/api/backtest")
     def backtest(req: BacktestRequest) -> dict:
-        return run_backtest(get_md(), req)
+        return run_backtest(get_md(), req, get_store())
 
     @app.post("/api/compare")
     def compare(req: CompareRequest) -> dict:
-        return run_compare(get_md(), req)
+        return run_compare(get_md(), req, get_store())
 
     @app.post("/api/optimize")
     def optimize(req: OptimizeRequest) -> dict:
-        return run_optimization(get_md(), req)
+        return run_optimization(get_md(), req, store=get_store())
 
+    @app.post("/api/walkforward")
+    def walkforward(req: WalkForwardRequest) -> dict:
+        return walk_forward(get_md(), req, get_store())
+
+    @app.post("/api/montecarlo")
+    def montecarlo(req: MonteCarloRequest) -> dict:
+        return monte_carlo(get_md(), req, get_store())
+
+    @app.post("/api/portfolio")
+    def portfolio(req: PortfolioRequest) -> dict:
+        return run_portfolio(get_md(), req)
+
+    @app.post("/api/indicators")
+    def indicators(req: IndicatorsRequest) -> dict:
+        df = get_md().get_candles(req.symbol, req.timeframe, req.start, req.end)
+        return chart_indicators.compute(df, [i.model_dump() for i in req.items])
+
+    # ----------------------------------------------------- snapshots / journal
     @app.get("/api/backtests")
-    def list_backtests() -> list[dict]:
-        return get_store().list_backtests()
+    def list_backtests(with_curve: bool = False) -> list[dict]:
+        return get_store().list_backtests(with_curve=with_curve)
 
     @app.post("/api/backtests")
     def save_backtest(req: SaveBacktestRequest) -> dict:
-        bt_id = get_store().save_backtest(req.name, req.request.model_dump(), req.summary)
+        bt_id = get_store().save_backtest(req.name, req.request.model_dump(), req.summary, req.tags, req.notes, req.curve)
         return {"id": bt_id}
 
     @app.get("/api/backtests/{bt_id}")
@@ -145,11 +184,67 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
             raise HTTPException(404, tr("Backtest not found"))
         return bt
 
+    @app.patch("/api/backtests/{bt_id}")
+    def update_backtest(bt_id: int, req: SnapshotUpdate) -> dict:
+        if not get_store().update_backtest(bt_id, req.name, req.tags, req.notes):
+            raise HTTPException(404, tr("Backtest not found"))
+        return {"ok": True}
+
     @app.delete("/api/backtests/{bt_id}")
     def delete_backtest(bt_id: int) -> dict:
         if not get_store().delete_backtest(bt_id):
             raise HTTPException(404, tr("Backtest not found"))
         return {"ok": True}
+
+    # -------------------------------------------------- strategy builder (JSON)
+    @app.get("/api/builder/catalog")
+    def builder_catalog() -> dict:
+        return catalog()
+
+    @app.post("/api/builder/validate")
+    def builder_validate(spec: dict) -> dict:
+        model = BuilderSpec.model_validate(spec)
+        compile_spec(model)
+        return {"ok": True, "spec": model.model_dump()}
+
+    @app.get("/api/custom-strategies")
+    def list_custom() -> list[dict]:
+        return get_store().list_custom_strategies()
+
+    @app.post("/api/custom-strategies")
+    def create_custom(req: CustomStrategyRequest) -> dict:
+        spec = BuilderSpec.model_validate({**req.spec, "name": req.name}).model_dump()
+        return {"id": get_store().save_custom_strategy(req.name, spec)}
+
+    @app.put("/api/custom-strategies/{sid}")
+    def update_custom(sid: int, req: CustomStrategyRequest) -> dict:
+        if get_store().get_custom_strategy(sid) is None:
+            raise HTTPException(404, tr("Strategy not found"))
+        spec = BuilderSpec.model_validate({**req.spec, "name": req.name}).model_dump()
+        return {"id": get_store().save_custom_strategy(req.name, spec, sid)}
+
+    @app.delete("/api/custom-strategies/{sid}")
+    def delete_custom(sid: int) -> dict:
+        if not get_store().delete_custom_strategy(sid):
+            raise HTTPException(404, tr("Strategy not found"))
+        return {"ok": True}
+
+    # ---------------------------------------------------- user python plugins
+    @app.get("/api/user-strategies")
+    def user_list() -> dict:
+        loaded = user_strategies.all_user_strategies()
+        return {
+            "folder": str(user_strategies.strategies_dir()),
+            "loaded": [s.describe() for s in loaded.values()],
+            "errors": user_strategies.errors(),
+            "template": user_strategies.TEMPLATE,
+        }
+
+    @app.post("/api/user-strategies/reload")
+    def user_reload() -> dict:
+        res = user_strategies.reload()
+        res["template"] = user_strategies.TEMPLATE
+        return res
 
     # ----------------------------------------------------------------- cache
     @app.get("/api/cache")
@@ -159,8 +254,6 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
 
     @app.post("/api/cache/refresh")
     def cache_refresh(ref: SeriesRef) -> dict:
-        from .logbook import RunLog
-
         log = RunLog()
         df = get_md().refresh_series(ref.symbol, ref.timeframe, log=log)
         return {"rows": len(df), "log": log.entries}
@@ -179,6 +272,44 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     def import_csv(req: CsvImportRequest) -> dict:
         return get_md().import_csv(req.name, req.content, req.timeframe)
 
+    # ------------------------------------------------------------ watchlists
+    @app.get("/api/watchlists")
+    def watchlists() -> list[dict]:
+        return get_store().list_watchlists()
+
+    @app.post("/api/watchlists")
+    def create_watchlist(req: WatchlistRequest) -> dict:
+        return {"id": get_store().save_watchlist(req.name, req.symbols)}
+
+    @app.put("/api/watchlists/{wid}")
+    def update_watchlist(wid: int, req: WatchlistRequest) -> dict:
+        return {"id": get_store().save_watchlist(req.name, req.symbols, wid)}
+
+    @app.delete("/api/watchlists/{wid}")
+    def delete_watchlist(wid: int) -> dict:
+        if not get_store().delete_watchlist(wid):
+            raise HTTPException(404, tr("Watchlist not found"))
+        return {"ok": True}
+
+    @app.post("/api/watchlists/{wid}/refresh")
+    def refresh_watchlist(wid: int, timeframe: str = "1d", start: str | None = None) -> dict:
+        wl = next((w for w in get_store().list_watchlists() if w["id"] == wid), None)
+        if wl is None:
+            raise HTTPException(404, tr("Watchlist not found"))
+        log = RunLog()
+        ctx = contextvars.copy_context()
+
+        def one(sym: str) -> dict:
+            try:
+                df = get_md().get_candles(sym, timeframe, start, None, log=log)
+                return {"symbol": sym, "ok": True, "rows": len(df), "last": float(df["close"].iloc[-1])}
+            except Exception as exc:
+                return {"symbol": sym, "ok": False, "error": str(exc)}
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(lambda s: ctx.copy().run(one, s), wl["symbols"]))
+        return {"results": results, "log": log.entries}
+
     # -------------------------------------------------------------- settings
     @app.get("/api/settings")
     def get_settings() -> dict:
@@ -191,5 +322,14 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     @app.post("/api/settings/reset")
     def reset_settings() -> dict:
         return get_store().reset_settings()
+
+    # ---------------------------------------------------------------- backup
+    @app.get("/api/backup")
+    def backup() -> dict:
+        return get_store().export_backup()
+
+    @app.post("/api/restore")
+    def restore(req: RestoreRequest) -> dict:
+        return get_store().import_backup(req.data, req.replace)
 
     return app

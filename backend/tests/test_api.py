@@ -93,3 +93,26 @@ def test_engine_messages_follow_accept_language(client):
         headers=es,
     ).json()
     assert opt["mode"] == "secuencial"
+
+
+def test_pro_endpoints(client):
+    spec = {
+        "long_entry": {"type": "group", "op": "and", "rules": [{"type": "rule", "left": {"kind": "indicator", "name": "rsi"}, "cmp": "crosses_above", "right": {"kind": "number", "value": 30}}]},
+        "long_exit": {"type": "group", "op": "or", "rules": [{"type": "rule", "left": {"kind": "indicator", "name": "rsi"}, "cmp": "gt", "right": {"kind": "number", "value": 70}}]},
+    }
+    sid = client.post("/api/custom-strategies", json={"name": "RSI", "spec": spec}).json()["id"]
+    assert any(s["id"] == f"custom:{sid}" for s in client.get("/api/strategies").json())
+    bt = client.post("/api/backtest", json=BASE | {"strategy": f"custom:{sid}", "direction": "both", "stop_atr": 2, "oos_mode": "ratio"}).json()
+    assert bt["engine"] == "events" and bt["split"] and bt["analytics"]["monthly"]
+    assert client.post("/api/custom-strategies", json={"name": "bad", "spec": {"long_entry": {"type": "group", "rules": []}}}).status_code == 422
+    ind = client.post("/api/indicators", json={"symbol": "AAPL", "start": "2018-01-01", "end": "2019-01-01", "items": [{"type": "keltner"}, {"type": "stochastic"}]}).json()
+    assert ind["overlays"][0]["band"] and ind["oscillators"][0]["levels"] == [20, 80]
+    assert client.get("/api/assets/profile", params={"symbol": "EURUSD=X"}).json()["price_decimals"] == 5
+    wid = client.post("/api/watchlists", json={"name": "Core", "symbols": ["AAPL", "MSFT"]}).json()["id"]
+    assert all(r["ok"] for r in client.post(f"/api/watchlists/{wid}/refresh", params={"start": "2019-01-01"}).json()["results"])
+    snap = client.post("/api/backtests", json={"name": "s", "request": BASE, "summary": {}, "tags": ["a"], "curve": [[1, 100]]}).json()["id"]
+    assert client.patch(f"/api/backtests/{snap}", json={"notes": "n"}).json()["ok"]
+    backup = client.get("/api/backup").json()
+    assert client.post("/api/restore", json={"data": backup, "replace": True}).json()["watchlists"] == 1
+    pf = client.post("/api/portfolio", json={"symbols": ["AAPL", "MSFT"], "start": "2016-01-01", "end": "2020-12-31", "benchmark": None}).json()
+    assert len(pf["components"]) == 2

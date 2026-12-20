@@ -1,8 +1,9 @@
 """Parallel grid search over strategy parameters.
 
-Market data is loaded once, shipped to each worker process a single time (via the
-pool initializer), and every parameter combination is evaluated on all CPU cores
-with ``concurrent.futures.ProcessPoolExecutor``.
+Market data is loaded once, shipped to each worker process a single time (pool
+initializer) and every parameter combination is evaluated on all CPU cores with
+``concurrent.futures.ProcessPoolExecutor``. When an out-of-sample split is set,
+each cell reports in-sample metrics (used for ranking) and out-of-sample metrics.
 """
 
 from __future__ import annotations
@@ -16,13 +17,14 @@ from typing import Any
 
 import pandas as pd
 
-from .backtest import run_core
+from . import analytics
+from .backtest import prepare, run_core
 from .data import MarketData
 from .engine import EngineConfig
 from .i18n import num, tr
 from .logbook import RunLog
+from .registry import descriptor, from_descriptor
 from .schemas import OptimizeRequest
-from .strategies import get_strategy
 
 MAX_COMBINATIONS = 2500
 SERIAL_THRESHOLD = 24
@@ -42,30 +44,34 @@ CELL_METRICS = (
 _WORKER: dict[str, Any] = {}
 
 
-def _init_worker(df: pd.DataFrame, strategy_id: str, cfg: EngineConfig) -> None:
-    _WORKER["df"] = df
-    _WORKER["strategy"] = strategy_id
-    _WORKER["cfg"] = cfg
+def _init_worker(df: pd.DataFrame, desc: tuple, cfg: EngineConfig, ctx: dict, ppy: float, cut: int | None) -> None:
+    _WORKER.update(df=df, strategy=from_descriptor(desc), cfg=cfg, ctx=ctx, ppy=ppy, cut=cut)
 
 
 def _evaluate(params: dict) -> dict:
-    return evaluate(_WORKER["df"], _WORKER["strategy"], _WORKER["cfg"], params)
+    w = _WORKER
+    return evaluate(w["df"], w["strategy"], w["cfg"], params, w["ctx"], w["ppy"], w["cut"])
 
 
-def evaluate(df: pd.DataFrame, strategy_id: str, cfg: EngineConfig, params: dict) -> dict:
-    strategy = get_strategy(strategy_id)
+def evaluate(df, strategy, cfg: EngineConfig, params: dict, ctx: dict | None = None, ppy: float | None = None,
+             cut: int | None = None) -> dict:
     resolved = strategy.resolve_params(params)
     if strategy.validate(resolved):
         return {"params": params, "valid": False}
     try:
-        _, _, m = run_core(df, strategy_id, resolved, cfg)
+        _, sim, m = run_core(df, strategy, resolved, cfg, ctx, ppy)
     except Exception as exc:  # pragma: no cover - defensive
         return {"params": params, "valid": False, "error": str(exc)}
-    return {"params": params, "valid": True, "metrics": {k: m.get(k) for k in CELL_METRICS}}
+    out = {"params": params, "valid": True, "metrics": {k: m.get(k) for k in CELL_METRICS}}
+    if cut is not None:
+        split = analytics.split_metrics(sim.equity, sim.benchmark, sim.trades, sim.position, cut, cfg.initial_capital, ppy or cfg.periods_per_year)
+        out["metrics"] = {k: split["is"].get(k) for k in CELL_METRICS}
+        out["oos"] = {k: split["oos"].get(k) for k in CELL_METRICS}
+    return out
 
 
-def _cast(strategy_id: str, key: str, values: list[float]) -> list[Any]:
-    spec = next((p for p in get_strategy(strategy_id).params if p.key == key), None)
+def cast_values(strategy, key: str, values: list[float]) -> list[Any]:
+    spec = next((p for p in strategy.params if p.key == key), None)
     if spec is None:
         raise ValueError(tr("Strategy has no parameter '{key}'", key=key))
     if spec.type == "choice":
@@ -75,47 +81,55 @@ def _cast(strategy_id: str, key: str, values: list[float]) -> list[Any]:
     return sorted({round(float(v), 6) for v in values})
 
 
-def run_optimization(md: MarketData, req: OptimizeRequest, max_workers: int | None = None) -> dict:
+def run_grid(df, strategy, desc: tuple, cfg: EngineConfig, combos: list[dict], ctx: dict, ppy: float,
+             cut: int | None, max_workers: int | None, log: RunLog) -> tuple[list[dict], str]:
+    total = len(combos)
+    workers = max_workers or max(1, min(8, (os.cpu_count() or 2) - 1))
+    if total <= SERIAL_THRESHOLD or workers == 1:
+        return [evaluate(df, strategy, cfg, p, ctx, ppy, cut) for p in combos], tr("serial")
+    chunk = max(1, total // (workers * 4))
+    try:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
+                                 initializer=_init_worker, initargs=(df, desc, cfg, ctx, ppy, cut)) as pool:
+            return list(pool.map(_evaluate, combos, chunksize=chunk)), tr("{n} processes", n=workers)
+    except Exception as exc:  # e.g. restricted environments without process spawning
+        log.warn(tr("Process pool unavailable ({error}); falling back to threads", error=exc))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            res = list(pool.map(lambda p: evaluate(df, strategy, cfg, p, ctx, ppy, cut), combos))
+        return res, tr("{n} threads", n=workers)
+
+
+def build_combos(base_params: dict, xkey: str, xs: list, ykey: str | None, ys: list) -> list[dict]:
+    combos = []
+    for x, y in itertools.product(xs, ys):
+        p = dict(base_params)
+        p[xkey] = x
+        if ykey is not None:
+            p[ykey] = y
+        combos.append(p)
+    return combos
+
+
+def run_optimization(md: MarketData, req: OptimizeRequest, max_workers: int | None = None, store=None) -> dict:
     log = RunLog()
     base = req.base
-    strategy = get_strategy(base.strategy)
-    xs = _cast(base.strategy, req.x.key, req.x.values())
-    ys = _cast(base.strategy, req.y.key, req.y.values()) if req.y else [None]
+    prep = prepare(md, base, store, log)
+    strategy = prep.strategy
+    xs = cast_values(strategy, req.x.key, req.x.values())
+    ys = cast_values(strategy, req.y.key, req.y.values()) if req.y else [None]
     total = len(xs) * len(ys)
     if total == 0:
         raise ValueError(tr("Empty parameter grid"))
     if total > MAX_COMBINATIONS:
         raise ValueError(tr("Grid too large ({total} combinations, max {max})", total=total, max=MAX_COMBINATIONS))
 
-    df = md.get_candles(base.symbol, base.timeframe, base.start, base.end, log=log)
-    cfg = base.engine_config()
-    base_params = strategy.resolve_params(base.params)
-    combos = []
-    for x, y in itertools.product(xs, ys):
-        p = dict(base_params)
-        p[req.x.key] = x
-        if req.y is not None:
-            p[req.y.key] = y
-        combos.append(p)
-
-    workers = max_workers or max(1, min(8, (os.cpu_count() or 2) - 1))
+    cut = analytics.split_index(prep.df.index, base.oos_mode, base.oos_ratio, base.oos_date)
+    if cut is not None:
+        log.info(tr("Ranking on in-sample data only (split at {date})", date=prep.df.index[cut].strftime("%Y-%m-%d")))
+    combos = build_combos(prep.params, req.x.key, xs, req.y.key if req.y else None, ys)
+    desc = descriptor(strategy, store, base.custom_spec)
     t0 = time.perf_counter()
-    mode = tr("serial")
-    if total <= SERIAL_THRESHOLD or workers == 1:
-        results = [evaluate(df, base.strategy, cfg, p) for p in combos]
-    else:
-        chunk = max(1, total // (workers * 4))
-        try:
-            with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                                     initializer=_init_worker,
-                                     initargs=(df, base.strategy, cfg)) as pool:
-                results = list(pool.map(_evaluate, combos, chunksize=chunk))
-            mode = tr("{n} processes", n=workers)
-        except Exception as exc:  # e.g. restricted environments without process spawning
-            log.warn(tr("Process pool unavailable ({error}); falling back to threads", error=exc))
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                results = list(pool.map(lambda p: evaluate(df, base.strategy, cfg, p), combos))
-            mode = tr("{n} threads", n=workers)
+    results, mode = run_grid(prep.df, strategy, desc, prep.cfg, combos, prep.ctx, prep.ppy, cut, max_workers, log)
     elapsed = time.perf_counter() - t0
     log.success(tr("Evaluated {total} combinations in {seconds}s ({mode})", total=total, seconds=num(elapsed, 2), mode=mode))
 
@@ -126,6 +140,8 @@ def run_optimization(md: MarketData, req: OptimizeRequest, max_workers: int | No
             cell["y"] = r["params"][req.y.key]
         if r["valid"]:
             cell["metrics"] = r["metrics"]
+            if "oos" in r:
+                cell["oos"] = r["oos"]
         cells.append(cell)
 
     metric = req.metric if req.metric in CELL_METRICS else "sharpe"
@@ -138,10 +154,11 @@ def run_optimization(md: MarketData, req: OptimizeRequest, max_workers: int | No
         "metric": metric,
         "cells": cells,
         "best": best,
-        "base_params": base_params,
+        "base_params": prep.params,
         "elapsed_ms": elapsed * 1000.0,
         "combinations": total,
         "mode": mode,
+        "split": None if cut is None else {"index": cut, "time": int(prep.df.index[cut].timestamp())},
         "log": log.entries,
-        "bars": len(df),
+        "bars": len(prep.df),
     }

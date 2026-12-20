@@ -1,6 +1,6 @@
 fastapi>=0.110
 uvicorn>=0.29
-pandas>=2.1
+pandas>=2.2
 numpy>=1.26
 yfinance>=0.2.40
 ccxt>=4.2
