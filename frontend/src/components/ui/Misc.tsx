@@ -73,13 +73,13 @@ export function Tabs<T extends string>({
 }) {
   const id = useId();
   return (
-    <div className="flex h-9 shrink-0 items-stretch border-b border-line px-1.5">
+    <div className="flex h-9 shrink-0 items-stretch overflow-x-auto border-b border-line px-1.5 [scrollbar-width:none]">
       {tabs.map((t) => (
         <button
           key={t.value}
           onClick={() => onChange(t.value)}
           className={clsx(
-            "relative flex items-center gap-1.5 px-3 text-xs font-medium transition-colors",
+            "relative flex shrink-0 items-center gap-1.5 px-3 text-xs font-medium whitespace-nowrap transition-colors",
             value === t.value ? "text-ink" : "text-ink-3 hover:text-ink-2",
           )}
         >
@@ -95,7 +95,7 @@ export function Tabs<T extends string>({
           )}
         </button>
       ))}
-      <div className="ml-auto flex items-center gap-1">{right}</div>
+      <div className="sticky right-0 ml-auto flex shrink-0 items-center gap-1 bg-surface-solid pl-2">{right}</div>
     </div>
   );
 }

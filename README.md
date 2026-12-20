@@ -32,14 +32,20 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 
 - **Zero CSV workflow.** Type a ticker and run. Stocks, ETFs, indices and forex come from **Yahoo Finance** (`AAPL`, `SPY`, `^GSPC`, `EURUSD=X`); crypto pairs come from **Binance via ccxt** (`BTC/USDT`, `ETH/USDT`), with automatic fallback to other major exchanges.
 - **Smart local cache.** Every download is stored in `backaxis_cache.db` (SQLite). Later runs load instantly from disk, and only the candles that are missing get downloaded.
-- **Realistic execution.** Signals computed on the close of bar *t* are filled at the **open of bar *t+1*** (no look-ahead bias). Commissions and slippage are configurable, and stop-loss / take-profit levels are resolved intrabar, gap-aware and conservative.
-- **Five ready-to-use strategies:** SMA/EMA crossover, RSI mean reversion, Bollinger Bands (reversion or breakout), MACD signal crossover and Donchian channel breakout.
-- **Institutional metrics:** total return, CAGR, Buy & Hold benchmark, alpha vs B&H, beta, max drawdown, volatility, Sharpe, Sortino, Calmar, win rate, profit factor, expectancy, exposure, trade count and average duration.
+- **Institutional execution engine.** Signals computed on the close of bar *t* are filled at the **open of bar *t+1*** (no look-ahead bias). Long only, short only or long & short; market, limit and stop orders; maker/taker fees with a minimum per fill, spread, fixed or ATR-scaled slippage, and borrow/funding costs.
+- **Position & risk management:** % or ATR stop-loss, take-profit, % or ATR trailing stops, break-even after +X% or +XR, scale-out at TP1, time stops, pyramiding, trend/ADX/volatility/session filters, cooldown after stops and account circuit breakers (daily loss, max drawdown pause or size reduction, losing streaks), all logged in the Execution Log.
+- **Professional sizing:** % of equity, fixed fractional risk (sized from the stop distance), fixed amount, volatility targeting and capped (half-)Kelly.
+- **Smart defaults:** automatic asset-class detection (equity/ETF, index, forex, crypto) sets the annualization factor (252 vs 365 days), typical costs, currency and price precision. Six one-click professional profiles (conservative swing, balanced quant, aggressive momentum, crypto spot, crypto perpetuals, intraday), plus your own.
+- **Eleven built-in strategies:** SMA/EMA crossover, RSI reversion, Bollinger, MACD, Donchian, Turtle (Donchian + EMA + ATR), Keltner, SuperTrend, Stochastic RSI, anchored VWAP reversion and Dual Momentum. Also a **no-code Strategy Builder** (AND/OR rule groups, JSON import/export) and validated **Python strategy plugins**.
+- **Validation suite:** in-sample/out-of-sample split, walk-forward analysis (rolling or anchored, stitched OOS curve, walk-forward efficiency), plateau-robustness heatmaps, Monte Carlo (trade bootstrap/permutation, block bootstrap of returns) with fan charts and risk-of-ruin, and an overfitting guard.
+- **Tearsheet analytics:** monthly/annual returns matrix, MAE/MFE scatter, return distributions in % and R, weekday/hour/volatility-regime breakdowns, rolling Sharpe, beta and correlation against any benchmark, plus Omega, Ulcer, recovery factor, SQN, VaR/CVaR, payoff, streaks, skewness, kurtosis and Kelly %.
+- **Portfolio backtester:** multi-asset baskets with manual, equal or inverse-volatility weights, calendar or drift rebalancing, correlation matrix and risk/return contribution.
 - **Editorial workspace:** a compact ribbon, collapsible parameter panel, a flat metrics band, synchronized candlestick / oscillator / equity / drawdown panes, a virtualized trade log, a console and keyboard shortcuts. Monochrome by default, with light and dark themes.
 - **Personalization:** switch the whole interface between **English** and **Spanish (Castilian)** at runtime (engine messages included), and pick an **accent color** (graphite, slate blue, emerald, indigo, bronze, burgundy or any custom color). Both choices apply instantly and persist.
 - **Fluid motion:** staggered result choreography, count-up KPIs, shared sliding indicators on navigation, tabs and selectors, and spring-based panels, all GPU-friendly (`transform`/`opacity`) and respecting the OS "reduce motion" setting.
 - **Strategy lab:** compare up to 12 strategies or assets side by side, and run multi-core **grid-search optimization** with an interactive Sharpe/return **heatmap**.
-- **Native and light.** A Tauri v2 (Rust) shell with a small memory footprint. The Python engine runs as a managed background sidecar that starts with the app and is always shut down with it.
+- **Workspace that adapts to you:** resizable panels, chart full-screen, layout presets, Candles/Heikin-Ashi/Line/Area, Linear/Log/% scales, on-the-fly studies and oscillator panes, trade lines with SL/TP levels, configurable trade-log columns, density, currency/date/decimal formats, rebindable shortcuts, experiment snapshots with tags and notes, watchlists, HTML/PDF tearsheet export and full backup/restore.
+- **Native, light and self-updating.** A Tauri v2 (Rust) shell with a small memory footprint and signed in-app updates from GitHub Releases (stable or pre-release channel). The Python engine runs as a managed background sidecar that starts with the app and is always shut down with it.
 
 ## Modules
 
@@ -47,9 +53,11 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 | --- | --- |
 | **Backtest** | The main flow: KPIs, candles with buy/sell markers and indicator overlays, equity vs Buy & Hold, drawdown, oscillator pane, trade log, detailed metrics, strategy-vs-benchmark table and execution log. |
 | **Compare** | Run several strategies and/or assets in parallel and overlay their growth-of-100 curves (linear or log scale), with the best value in each metric column highlighted. |
-| **Optimize** | 1D or 2D parameter grid search on all CPU cores. The heatmap supports Sharpe, return, CAGR, alpha, Sortino, Calmar, drawdown, win rate and more. Click a cell to apply its parameters and open the full backtest. |
-| **Data & History** | Inspect the SQLite cache (series, ranges, candle counts, size), refresh or delete series, and reopen saved backtests. |
-| **Settings** | Language (EN/ES), theme, accent color; default capital, commission, slippage, position size and crypto exchange; cache maintenance. |
+| **Optimize** | 1D or 2D grid search on all CPU cores (raw or plateau heatmap, IS/OOS ranking) and walk-forward analysis with walk-forward efficiency. Click a cell to apply its parameters and open the full backtest. |
+| **Portfolio** | Multi-asset backtests with weighting schemes, rebalancing rules, correlation matrix and contribution analysis. |
+| **Strategy Builder** | Visual AND/OR rule editor for long/short entries and exits, JSON import/export, and Python strategy plugins from the user strategies folder. |
+| **Data & History** | SQLite cache management, an experiment journal (snapshots with tags and notes, side-by-side Δ comparison) and watchlists. |
+| **Settings** | Language (EN/ES), theme (light/dark/system), accent color, density, formats, workspace layouts, updates, professional profiles, shortcuts, backup/restore and defaults. |
 
 <table>
   <tr>
@@ -69,9 +77,11 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 | <kbd>Ctrl</kbd>+<kbd>R</kbd> | Run backtest |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Quick ticker search & command palette |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | Export trade log to CSV |
-| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save backtest |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save snapshot |
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>Ctrl</kbd>+<kbd>J</kbd> | Toggle parameter panel / bottom panel |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>5</kbd> | Switch module |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Full-screen chart |
+| <kbd>?</kbd> | Shortcuts (all main shortcuts can be reassigned) |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>7</kbd> | Switch module |
 
 ## Architecture
 
@@ -119,8 +129,14 @@ BackAxis/
 │   │   ├── data/             providers (yfinance, ccxt, CSV), SQLite cache, incremental service
 │   │   ├── indicators.py     vectorized SMA/EMA/RSI/Bollinger/MACD/Donchian
 │   │   ├── strategies.py     strategy registry + parameter specs
-│   │   ├── engine.py         execution simulator (costs, stops, next-bar fills)
-│   │   ├── metrics.py        performance metrics
+│   │   ├── engine/           vectorized fast path + event-driven simulator (orders, exits, costs, breakers)
+│   │   ├── metrics.py        performance and professional metrics
+│   │   ├── analytics.py      monthly matrix, breakdowns, rolling stats, IS/OOS split
+│   │   ├── validation.py     walk-forward analysis and Monte Carlo
+│   │   ├── portfolio.py      multi-asset portfolio backtester
+│   │   ├── builder.py        JSON rule engine for the Strategy Builder
+│   │   ├── user_strategies.py validated Python strategy plugins
+│   │   ├── assets.py         asset-class detection and defaults
 │   │   ├── optimizer.py      parallel grid search
 │   │   ├── backtest.py       orchestration + JSON serialization
 │   │   ├── api.py            FastAPI app
@@ -230,13 +246,32 @@ git push origin main --tags
 
 The workflow also syncs the version from the tag, so tagging alone is enough. Pre-release tags such as `v0.2.0-beta.1` publish only the NSIS installer, because MSI requires a purely numeric version.
 
+## Auto-updates & release signing
+
+BackAxis checks `https://github.com/miguelserrac/BackAxis/releases/latest/download/latest.json` (stable channel) and a rolling `updater-channel/prerelease.json` (pre-release channel). Updates are verified with an Ed25519 signature before installation.
+
+1. Generate the signing key pair once (keep the private key and its password safe):
+
+```bash
+npx tauri signer generate -w ~/.tauri/backaxis.key
+```
+
+2. Paste the **public** key it prints into `src-tauri/tauri.conf.json` → `plugins.updater.pubkey` and commit it.
+3. In GitHub, open *Settings → Secrets and variables → Actions → New repository secret* and add:
+   - `TAURI_SIGNING_PRIVATE_KEY`: the full contents of `~/.tauri/backaxis.key`
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password you chose
+
+From then on every `v*` tag publishes a signed installer, its `.sig` and `latest.json`. Without the secrets the workflow still builds and publishes the installer, just without update metadata.
+
 ## Methodology notes
 
 - **Execution timing:** the strategy reads bar *t* (close), and the order fills at bar *t+1* (open). A signal on the final bar is never executed. An open position at the end of the data is closed at the last close and labelled *End of data*.
-- **Costs:** buys fill at `open × (1 + slippage)`, sells at `price × (1 − slippage)`. Commission is charged on both sides as a percentage of traded notional.
-- **Stops:** levels are measured from the raw entry price and checked against each bar's low/high, starting on the entry bar. A gap through a level fills at the open. If one bar touches both levels, the stop-loss is assumed to have been hit first.
+- **Costs:** buys fill at `price × (1 + half spread + slippage)`, sells at `price × (1 − half spread − slippage)`. Limit fills pay the maker rate, everything else the taker rate (with an optional minimum per fill). Borrow and funding accrue per bar on open notional.
+- **Engines:** the classic long-only model runs on a vectorized fast path; any advanced option switches to the event-driven simulator. Both are tested to produce identical results on the shared feature set.
+- **Stops:** levels are measured from the raw entry price and checked against each bar's low/high, starting on the entry bar. A gap through a level fills at the open. If one bar touches both levels, the stop-loss is assumed to have been hit first. Trailing and break-even levels are updated at each close and only apply from the next bar.
+- **Walk-forward:** each fold optimizes on its training window only; the chosen parameters run on the following unseen window, and only those out-of-sample segments are stitched into the reported curve.
 - **Benchmark:** Buy & Hold is the same asset held from the first close to the last close over the same period. Alpha is the strategy's total return minus the benchmark's total return.
-- **Annualization:** Sharpe, Sortino and volatility use the observed number of bars per year (≈252 for equities, 365 for crypto daily bars, and so on), with a zero risk-free rate.
+- **Annualization:** by default trading days per year come from the asset class (252 equities/indices, 260 forex, 365 crypto) multiplied by the observed bars per day; an "observed" mode uses the raw bar frequency. Risk-free rate is zero.
 - **Data limits:** Yahoo Finance serves 15-minute bars for the last 60 days and hourly bars for the last 730 days. 4-hour equity bars are resampled from hourly data.
 
 Backtests are simulations on historical data and do not guarantee future results. BackAxis is a research tool, not investment advice.

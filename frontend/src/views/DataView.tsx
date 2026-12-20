@@ -1,17 +1,19 @@
-import { Archive, Database, ExternalLink, HardDrive, RefreshCw, Trash2 } from "lucide-react";
+import { Archive, Database, ExternalLink, HardDrive, ListChecks, RefreshCw, Trash2 } from "lucide-react";
+import { Journal } from "../components/data/Journal";
+import { Watchlists } from "../components/data/Watchlists";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { i18n, useT } from "../i18n";
 import { Button, IconButton, Spinner } from "../components/ui/Button";
 import { Badge, Card, EmptyState, Skeleton, Tabs } from "../components/ui/Misc";
 import { api } from "../lib/api";
-import { fmt, toneClass } from "../lib/format";
+import { fmt } from "../lib/format";
 import type { CachedSeries, SavedBacktest } from "../lib/types";
-import { useApp, type Config } from "../store/app";
+import { useApp } from "../store/app";
 
 export function DataView() {
-  const { t, strategyName } = useT();
-  const [tab, setTab] = useState<"cache" | "saved">("cache");
+  const { t } = useT();
+  const [tab, setTab] = useState<"cache" | "saved" | "watchlists">("cache");
   const [cache, setCache] = useState<{ series: CachedSeries[]; db_size_bytes: number; db_path: string } | null>(null);
   const [saved, setSaved] = useState<SavedBacktest[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -61,35 +63,8 @@ export function DataView() {
 
   const openSeries = (s: CachedSeries) => {
     const st = useApp.getState();
-    st.setConfig({ symbol: s.symbol, timeframe: s.timeframe, start: fmt.date(s.first_ts), end: fmt.date(s.last_ts) });
+    st.setConfig({ symbol: s.symbol, timeframe: s.timeframe, start: fmt.isoDay(s.first_ts), end: fmt.isoDay(s.last_ts) });
     st.setView("backtest");
-  };
-
-  const openSaved = (b: SavedBacktest) => {
-    const st = useApp.getState();
-    const r = b.request;
-    const patch: Partial<Config> = {
-      symbol: r.symbol,
-      timeframe: r.timeframe,
-      start: r.start ?? st.config.start,
-      end: r.end ?? st.config.end,
-      strategy: r.strategy,
-      params: { ...st.config.params, [r.strategy]: r.params },
-      initialCapital: r.initial_capital,
-      commissionPct: r.commission_pct,
-      slippagePct: r.slippage_pct,
-      positionSizePct: r.position_size_pct,
-      stopLossEnabled: r.stop_loss_pct !== null,
-      stopLossPct: r.stop_loss_pct ?? st.config.stopLossPct,
-      takeProfitEnabled: r.take_profit_pct !== null,
-      takeProfitPct: r.take_profit_pct ?? st.config.takeProfitPct,
-    };
-    st.runBacktest(patch);
-  };
-
-  const removeSaved = async (b: SavedBacktest) => {
-    await api.deleteBacktest(b.id);
-    load();
   };
 
   const totalRows = cache?.series.reduce((s, x) => s + x.rows, 0) ?? 0;
@@ -125,7 +100,8 @@ export function DataView() {
           onChange={setTab}
           tabs={[
             { value: "cache", label: t("data.tabCache"), icon: <Database className="h-3.5 w-3.5" />, count: cache?.series.length },
-            { value: "saved", label: t("data.tabSaved"), icon: <Archive className="h-3.5 w-3.5" />, count: saved?.length },
+            { value: "saved", label: t("journal.snapshots"), icon: <Archive className="h-3.5 w-3.5" />, count: saved?.length },
+            { value: "watchlists", label: t("journal.watchlists"), icon: <ListChecks className="h-3.5 w-3.5" /> },
           ]}
           right={
             <>
@@ -140,7 +116,7 @@ export function DataView() {
             </>
           }
         />
-        <div className="min-h-0 flex-1 overflow-auto" data-selectable>
+        <div className={tab === "cache" ? "min-h-0 flex-1 overflow-auto" : "min-h-0 flex-1"} data-selectable>
           {tab === "cache" ? (
             !cache ? (
               <div className="space-y-2 p-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-7" />)}</div>
@@ -192,56 +168,10 @@ export function DataView() {
                 </tbody>
               </table>
             )
-          ) : !saved ? (
-            <div className="space-y-2 p-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-7" />)}</div>
-          ) : !saved.length ? (
-            <EmptyState icon={<Archive className="h-5 w-5" />} title={t("data.savedEmptyTitle")} body={t("data.savedEmptyBody")} />
+          ) : tab === "saved" ? (
+            <Journal saved={saved} reload={load} />
           ) : (
-            <table className="w-full text-xs">
-              <thead className="eyebrow sticky top-0 bg-surface-2">
-                <tr>
-                  {[t("data.cols.name"), t("data.cols.saved"), t("data.cols.range"), t("data.cols.ret"), t("data.cols.sharpe"), t("data.cols.maxDD"), t("data.cols.trades"), ""].map((h, i) => (
-                    <th key={h + i} className={`px-3 py-2 font-semibold ${i >= 3 && i <= 6 ? "text-right" : "text-left"}`}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line/70">
-                {saved.map((b, ri) => (
-                  <tr key={b.id} className="row-in hover:bg-surface-2" style={{ animationDelay: `${Math.min(ri, 20) * 25}ms` }}>
-                    <td className="px-3 py-1.5">
-                      <div className="font-medium text-ink">
-                        {b.request.symbol} · {strategyName(b.request.strategy, b.summary.strategy_name ?? b.request.strategy)} · {b.request.timeframe}
-                      </div>
-                      <div className="num text-[10.5px] text-ink-3">
-                        {Object.entries(b.request.params)
-                          .map(([k, v]) => `${k}=${v}`)
-                          .join(" · ")}
-                      </div>
-                    </td>
-                    <td className="px-3 py-1.5 text-ink-3">{fmt.ago(b.created_at)}</td>
-                    <td className="num px-3 py-1.5 text-ink-2">
-                      {b.request.start ?? "…"} → {b.request.end ?? t("data.today")}
-                    </td>
-                    <td className={`num px-3 py-1.5 text-right font-medium ${toneClass(b.summary.total_return_pct)}`}>{fmt.pct(b.summary.total_return_pct)}</td>
-                    <td className="num px-3 py-1.5 text-right text-ink">{fmt.num(b.summary.sharpe)}</td>
-                    <td className="num px-3 py-1.5 text-right text-neg">{fmt.pct(b.summary.max_drawdown_pct, 1, false)}</td>
-                    <td className="num px-3 py-1.5 text-right text-ink-2">{fmt.int(b.summary.total_trades)}</td>
-                    <td className="px-3 py-1.5">
-                      <div className="flex justify-end gap-1">
-                        <Button size="sm" onClick={() => openSaved(b)}>
-                          {t("data.openRun")}
-                        </Button>
-                        <IconButton label={t("common.delete")} onClick={() => removeSaved(b)}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </IconButton>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <Watchlists />
           )}
         </div>
         {cache && (

@@ -1,16 +1,18 @@
 import clsx from "clsx";
-import { Database, Download, GitCompareArrows, Grid3x3, LayoutDashboard, Moon, Play, Search, Settings } from "lucide-react";
+import { Blocks, Database, Download, GitCompareArrows, Grid3x3, Keyboard, LayoutDashboard, ListChecks, Maximize2, Moon, PieChart, Play, RefreshCw, Search, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useExport } from "../../hooks/useExport";
 import { useSymbolSearch } from "../../hooks/useSymbolSearch";
-import { useT } from "../../i18n";
+import { i18n, useT } from "../../i18n";
+import { api } from "../../lib/api";
+import type { Watchlist } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { symbolIcon } from "./SymbolPicker";
 
 interface Item {
   id: string;
-  group: "symbols" | "actions";
+  group: "symbols" | "watchlists" | "actions";
   title: string;
   subtitle?: string;
   icon: ReactNode;
@@ -28,6 +30,10 @@ export function CommandPalette() {
   const { hits, loading } = useSymbolSearch(q, open);
   const doExport = useExport();
   const { t, symbolType } = useT();
+  const [watchlists, setWatchlists] = useState<Watchlist[]>([]);
+  useEffect(() => {
+    if (open) api.watchlists().then(setWatchlists).catch(() => setWatchlists([]));
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -47,8 +53,12 @@ export function CommandPalette() {
       { id: "v-bt", group: "actions", title: t("palette.goBacktest"), icon: <LayoutDashboard className="h-3.5 w-3.5" />, hint: "Ctrl 1", run: () => (close(), st.setView("backtest")) },
       { id: "v-cmp", group: "actions", title: t("palette.goCompare"), icon: <GitCompareArrows className="h-3.5 w-3.5" />, hint: "Ctrl 2", run: () => (close(), st.setView("compare")) },
       { id: "v-opt", group: "actions", title: t("palette.goOptimize"), icon: <Grid3x3 className="h-3.5 w-3.5" />, hint: "Ctrl 3", run: () => (close(), st.setView("optimize")) },
-      { id: "v-data", group: "actions", title: t("palette.goData"), icon: <Database className="h-3.5 w-3.5" />, hint: "Ctrl 4", run: () => (close(), st.setView("data")) },
-      { id: "v-set", group: "actions", title: t("palette.goSettings"), icon: <Settings className="h-3.5 w-3.5" />, hint: "Ctrl 5", run: () => (close(), st.setView("settings")) },
+      { id: "v-pf", group: "actions", title: t("palettePro.portfolio"), icon: <PieChart className="h-3.5 w-3.5" />, hint: "Ctrl 4", run: () => (close(), st.setView("portfolio")) },
+      { id: "v-bld", group: "actions", title: t("palettePro.builder"), icon: <Blocks className="h-3.5 w-3.5" />, hint: "Ctrl 5", run: () => (close(), st.setView("builder")) },
+      { id: "v-data", group: "actions", title: t("palette.goData"), icon: <Database className="h-3.5 w-3.5" />, hint: "Ctrl 6", run: () => (close(), st.setView("data")) },
+      { id: "v-set", group: "actions", title: t("palette.goSettings"), icon: <Settings className="h-3.5 w-3.5" />, hint: "Ctrl 7", run: () => (close(), st.setView("settings")) },
+      { id: "fs", group: "actions", title: t("palettePro.fullscreen"), icon: <Maximize2 className="h-3.5 w-3.5" />, run: () => (close(), st.setView("backtest"), st.setFullscreenChart(true)) },
+      { id: "keys", group: "actions", title: t("palettePro.shortcuts"), icon: <Keyboard className="h-3.5 w-3.5" />, hint: "?", run: () => (close(), st.setShortcutsOpen(true)) },
       { id: "theme", group: "actions", title: t("palette.toggleTheme"), icon: <Moon className="h-3.5 w-3.5" />, run: () => (close(), st.setTheme(st.theme === "light" ? "dark" : "light")) },
     ];
     const ql = q.trim().toLowerCase();
@@ -77,9 +87,30 @@ export function CommandPalette() {
         },
       });
     }
+    const watchItems: Item[] = [];
+    for (const w of watchlists) {
+      for (const sym of w.symbols) {
+        if (ql && !sym.toLowerCase().includes(ql) && !w.name.toLowerCase().includes(ql)) continue;
+        watchItems.push({ id: `wl-${w.id}-${sym}`, group: "watchlists", title: sym, subtitle: w.name, icon: <ListChecks className="h-3.5 w-3.5" />, run: () => (close(), st.setConfig({ symbol: sym })) });
+      }
+      if (!ql || w.name.toLowerCase().includes(ql)) {
+        watchItems.push({
+          id: `wl-r-${w.id}`,
+          group: "watchlists",
+          title: t("palettePro.refreshWatchlist", { name: w.name }),
+          icon: <RefreshCw className="h-3.5 w-3.5" />,
+          run: async () => {
+            close();
+            const res = await api.refreshWatchlist(w.id, st.config.timeframe);
+            const ok = res.results.filter((r) => r.ok).length;
+            st.toast({ kind: ok === res.results.length ? "success" : "error", title: i18n().t("journal.refreshed", { ok, n: res.results.length }), body: w.name });
+          },
+        });
+      }
+    }
     const filteredActions = actions.filter((a) => !ql || a.title.toLowerCase().includes(ql));
-    return [...symbolItems, ...filteredActions];
-  }, [hits, q, setOpen, doExport, t, symbolType]);
+    return [...symbolItems, ...watchItems.slice(0, 24), ...filteredActions];
+  }, [hits, q, setOpen, doExport, t, symbolType, watchlists]);
 
   useEffect(() => setActive(0), [items.length]);
   useEffect(() => {
@@ -140,7 +171,7 @@ export function CommandPalette() {
                 lastGroup = it.group;
                 return (
                   <motion.div key={it.id} initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 12) * 0.015, duration: 0.18 }}>
-                    {header && <div className="eyebrow px-2 pt-2 pb-1 font-semibold">{t(`palette.${header}`)}</div>}
+                    {header && <div className="eyebrow px-2 pt-2 pb-1 font-semibold">{header === "watchlists" ? t("palettePro.watchlists") : t(`palette.${header}`)}</div>}
                     <button
                       data-idx={i}
                       onMouseEnter={() => setActive(i)}
@@ -152,7 +183,7 @@ export function CommandPalette() {
                         {it.icon}
                       </span>
                       <span className="relative min-w-0 flex-1">
-                        <span className={clsx("block text-[13px] font-medium text-ink", it.group === "symbols" && "num")}>{it.title}</span>
+                        <span className={clsx("block text-[13px] font-medium text-ink", it.group !== "actions" && "num")}>{it.title}</span>
                         {it.subtitle && <span className="block truncate text-[11px] text-ink-3">{it.subtitle}</span>}
                       </span>
                       {it.hint && <span className="relative text-[10.5px] text-ink-3">{it.hint}</span>}

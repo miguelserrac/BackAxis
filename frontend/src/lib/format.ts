@@ -1,5 +1,16 @@
 import { currentLocale, i18n } from "../i18n";
 
+/** Display preferences (set from the preferences store by the app shell). */
+export const formatContext = {
+  currencySymbol: "$",
+  dateFormat: "iso" as "iso" | "dmy" | "mdy",
+  decimals: 2,
+};
+
+export function setFormatContext(patch: Partial<typeof formatContext>) {
+  Object.assign(formatContext, patch);
+}
+
 const cache = new Map<string, Intl.NumberFormat>();
 /** Cached number formatter for the active UI language (en-US / es-ES). */
 const nf = (min: number, max: number, extra?: Intl.NumberFormatOptions) => {
@@ -14,7 +25,7 @@ const nf = (min: number, max: number, extra?: Intl.NumberFormatOptions) => {
 };
 
 export const fmt = {
-  num(v: number | null | undefined, digits = 2): string {
+  num(v: number | null | undefined, digits = formatContext.decimals): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     return nf(digits, digits).format(v);
   },
@@ -22,16 +33,18 @@ export const fmt = {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     return nf(0, 0).format(v);
   },
-  pct(v: number | null | undefined, digits = 2, signed = true): string {
+  pct(v: number | null | undefined, digits = formatContext.decimals, signed = true): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     const s = nf(digits, digits).format(v);
     return `${signed && v > 0 ? "+" : ""}${s}%`;
   },
-  money(v: number | null | undefined, digits = 2): string {
+  money(v: number | null | undefined, digits = formatContext.decimals): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     const sign = v < 0 ? "-" : "";
     const body = nf(digits, digits).format(Math.abs(v));
-    return currentLocale() === "es-ES" ? `${sign}${body} $` : `${sign}$${body}`;
+    const cur = formatContext.currencySymbol;
+    const prefix = cur.length === 1 && currentLocale() !== "es-ES";
+    return prefix ? `${sign}${cur}${body}` : `${sign}${body} ${cur}`;
   },
   compact(v: number): string {
     return nf(0, 1, { notation: "compact" }).format(v);
@@ -50,9 +63,18 @@ export const fmt = {
   },
   date(ts: number | null | undefined, withTime = false): string {
     if (ts === null || ts === undefined) return "—";
-    const d = new Date(ts * 1000);
-    const iso = d.toISOString();
-    return withTime ? `${iso.slice(0, 10)} ${iso.slice(11, 16)}` : iso.slice(0, 10);
+    const iso = new Date(ts * 1000).toISOString();
+    const [y, m, d] = iso.slice(0, 10).split("-");
+    const day = formatContext.dateFormat === "dmy" ? `${d}/${m}/${y}` : formatContext.dateFormat === "mdy" ? `${m}/${d}/${y}` : `${y}-${m}-${d}`;
+    return withTime ? `${day} ${iso.slice(11, 16)}` : day;
+  },
+  /** ISO day (YYYY-MM-DD) regardless of display preferences, for inputs and requests. */
+  isoDay(ts: number | null | undefined): string {
+    return ts === null || ts === undefined ? "" : new Date(ts * 1000).toISOString().slice(0, 10);
+  },
+  month(ts: number): string {
+    const [y, m] = new Date(ts * 1000).toISOString().slice(0, 7).split("-");
+    return formatContext.dateFormat === "iso" ? `${y}-${m}` : `${m}/${y}`;
   },
   duration(seconds: number): string {
     const d = seconds / 86400;

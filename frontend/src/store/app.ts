@@ -4,8 +4,13 @@ import { i18n } from "../i18n";
 import { api } from "../lib/api";
 import { isoDate } from "../lib/format";
 import type {
+  AssetProfile,
   BacktestRequest,
   BacktestResult,
+  BuilderSpec,
+  Direction,
+  OrderType,
+  SizingMode,
   LogEntry,
   ParamValue,
   Settings,
@@ -13,7 +18,8 @@ import type {
   Timeframe,
 } from "../lib/types";
 
-export type View = "backtest" | "compare" | "optimize" | "data" | "settings";
+export type View = "backtest" | "compare" | "optimize" | "portfolio" | "builder" | "data" | "settings";
+export type ThemeMode = "light" | "dark" | "system";
 export type EngineStatus = "starting" | "online" | "offline";
 
 export interface Config {
@@ -31,6 +37,78 @@ export interface Config {
   stopLossPct: number;
   takeProfitEnabled: boolean;
   takeProfitPct: number;
+  // direction & orders
+  direction: Direction;
+  orderType: OrderType;
+  orderOffsetPct: number;
+  orderValidBars: number;
+  // costs
+  makerEnabled: boolean;
+  commissionMakerPct: number;
+  minCommission: number;
+  spreadPct: number;
+  slippageMode: "fixed" | "atr";
+  slippageAtr: number;
+  borrowRatePct: number;
+  fundingRatePct: number;
+  // sizing
+  sizing: SizingMode;
+  riskPerTradePct: number;
+  fixedAmount: number;
+  volTargetPct: number;
+  kellyFraction: number;
+  kellyCapPct: number;
+  maxLeverage: number;
+  // exits
+  stopMode: "pct" | "atr";
+  stopAtr: number;
+  trailingEnabled: boolean;
+  trailingMode: "pct" | "atr";
+  trailingPct: number;
+  trailingAtr: number;
+  breakevenEnabled: boolean;
+  breakevenMode: "pct" | "r";
+  breakevenValue: number;
+  scaleOutEnabled: boolean;
+  scaleOutMode: "pct" | "r";
+  scaleOutValue: number;
+  scaleOutFractionPct: number;
+  timeStopEnabled: boolean;
+  timeStopBars: number;
+  timeStopMinReturnPct: number;
+  maxEntries: number;
+  atrPeriod: number;
+  // filters
+  trendFilterEnabled: boolean;
+  trendEma: number;
+  adxEnabled: boolean;
+  adxMin: number;
+  atrFilterEnabled: boolean;
+  atrPctMin: number;
+  atrPctMax: number;
+  weekdays: number[];
+  hoursEnabled: boolean;
+  hourStart: number;
+  hourEnd: number;
+  cooldownBars: number;
+  // circuit breakers
+  dailyLossEnabled: boolean;
+  dailyLossPct: number;
+  maxDdEnabled: boolean;
+  maxDdPct: number;
+  ddAction: "pause" | "reduce";
+  ddPauseBars: number;
+  lossStreakEnabled: boolean;
+  lossStreak: number;
+  lossPauseBars: number;
+  // validation & analytics
+  annualization: "auto" | "observed";
+  oosMode: "none" | "ratio" | "date";
+  oosRatioPct: number;
+  oosDate: string;
+  benchmark: string;
+  autoAsset: boolean;
+  activePreset: string | null;
 }
 
 export interface Toast {
@@ -66,6 +144,71 @@ export const defaultConfig: Config = {
   stopLossPct: 5,
   takeProfitEnabled: false,
   takeProfitPct: 15,
+  direction: "long",
+  orderType: "market",
+  orderOffsetPct: 0.5,
+  orderValidBars: 1,
+  makerEnabled: false,
+  commissionMakerPct: 0.05,
+  minCommission: 0,
+  spreadPct: 0,
+  slippageMode: "fixed",
+  slippageAtr: 0.1,
+  borrowRatePct: 0,
+  fundingRatePct: 0,
+  sizing: "percent",
+  riskPerTradePct: 1,
+  fixedAmount: 5000,
+  volTargetPct: 15,
+  kellyFraction: 0.5,
+  kellyCapPct: 25,
+  maxLeverage: 1,
+  stopMode: "pct",
+  stopAtr: 2.5,
+  trailingEnabled: false,
+  trailingMode: "atr",
+  trailingPct: 8,
+  trailingAtr: 3,
+  breakevenEnabled: false,
+  breakevenMode: "r",
+  breakevenValue: 1,
+  scaleOutEnabled: false,
+  scaleOutMode: "r",
+  scaleOutValue: 2,
+  scaleOutFractionPct: 50,
+  timeStopEnabled: false,
+  timeStopBars: 20,
+  timeStopMinReturnPct: 1,
+  maxEntries: 1,
+  atrPeriod: 14,
+  trendFilterEnabled: false,
+  trendEma: 200,
+  adxEnabled: false,
+  adxMin: 20,
+  atrFilterEnabled: false,
+  atrPctMin: 0.5,
+  atrPctMax: 6,
+  weekdays: [0, 1, 2, 3, 4, 5, 6],
+  hoursEnabled: false,
+  hourStart: 14,
+  hourEnd: 21,
+  cooldownBars: 0,
+  dailyLossEnabled: false,
+  dailyLossPct: 3,
+  maxDdEnabled: false,
+  maxDdPct: 20,
+  ddAction: "pause",
+  ddPauseBars: 20,
+  lossStreakEnabled: false,
+  lossStreak: 5,
+  lossPauseBars: 10,
+  annualization: "auto",
+  oosMode: "none",
+  oosRatioPct: 30,
+  oosDate: "",
+  benchmark: "",
+  autoAsset: true,
+  activePreset: null,
 };
 
 interface AppState {
@@ -82,12 +225,18 @@ interface AppState {
   sideOpen: boolean;
   bottomOpen: boolean;
   bottomHeight: number;
-  bottomTab: "trades" | "metrics" | "comparison" | "log";
+  bottomTab: "trades" | "metrics" | "tearsheet" | "mae" | "montecarlo" | "comparison" | "log";
   paletteOpen: boolean;
   focusTrade: number | null;
   toasts: Toast[];
   console: ConsoleLine[];
   theme: "light" | "dark";
+  themeMode: ThemeMode;
+  profile: AssetProfile | null;
+  fullscreenChart: boolean;
+  shortcutsOpen: boolean;
+  saveDialogOpen: boolean;
+  customSpecs: Record<string, BuilderSpec>;
 
   setView: (v: View) => void;
   setConfig: (patch: Partial<Config>) => void;
@@ -107,6 +256,11 @@ interface AppState {
   log: (scope: string, entries: LogEntry[] | string, level?: LogEntry["level"]) => void;
   clearConsole: () => void;
   setTheme: (t: "light" | "dark") => void;
+  setThemeMode: (m: ThemeMode) => void;
+  setProfile: (p: AssetProfile | null) => void;
+  setFullscreenChart: (v: boolean) => void;
+  setShortcutsOpen: (v: boolean) => void;
+  setSaveDialogOpen: (v: boolean) => void;
   runBacktest: (override?: Partial<Config>) => Promise<void>;
 }
 
@@ -121,19 +275,70 @@ export function resolveParams(config: Config, strategies: StrategyInfo[], strate
 }
 
 export function buildRequest(config: Config, strategies: StrategyInfo[], patch?: Partial<BacktestRequest>): BacktestRequest {
+  const c = config;
+  const pctOrNull = (on: boolean, v: number) => (on ? v : null);
   return {
-    symbol: config.symbol,
-    timeframe: config.timeframe,
-    start: config.start || null,
-    end: config.end || null,
-    strategy: config.strategy,
-    params: resolveParams(config, strategies),
-    initial_capital: config.initialCapital,
-    commission_pct: config.commissionPct,
-    slippage_pct: config.slippagePct,
-    position_size_pct: config.positionSizePct,
-    stop_loss_pct: config.stopLossEnabled ? config.stopLossPct : null,
-    take_profit_pct: config.takeProfitEnabled ? config.takeProfitPct : null,
+    symbol: c.symbol,
+    timeframe: c.timeframe,
+    start: c.start || null,
+    end: c.end || null,
+    strategy: c.strategy,
+    params: resolveParams(c, strategies),
+    initial_capital: c.initialCapital,
+    commission_pct: c.commissionPct,
+    commission_maker_pct: c.makerEnabled ? c.commissionMakerPct : null,
+    min_commission: c.minCommission,
+    slippage_pct: c.slippagePct,
+    spread_pct: c.spreadPct,
+    slippage_mode: c.slippageMode,
+    slippage_atr: c.slippageAtr,
+    borrow_rate_pct: c.borrowRatePct,
+    funding_rate_pct: c.fundingRatePct,
+    direction: c.direction,
+    order_type: c.orderType,
+    order_offset_pct: c.orderOffsetPct,
+    order_valid_bars: c.orderValidBars,
+    sizing: c.sizing,
+    position_size_pct: c.positionSizePct,
+    risk_per_trade_pct: c.riskPerTradePct,
+    fixed_amount: c.fixedAmount,
+    vol_target_pct: c.volTargetPct,
+    kelly_fraction: c.kellyFraction,
+    kelly_cap_pct: c.kellyCapPct,
+    max_leverage: c.maxLeverage,
+    stop_loss_pct: c.stopLossEnabled && c.stopMode === "pct" ? c.stopLossPct : null,
+    stop_atr: c.stopLossEnabled && c.stopMode === "atr" ? c.stopAtr : null,
+    take_profit_pct: pctOrNull(c.takeProfitEnabled, c.takeProfitPct),
+    trailing_stop_pct: c.trailingEnabled && c.trailingMode === "pct" ? c.trailingPct : null,
+    trailing_atr: c.trailingEnabled && c.trailingMode === "atr" ? c.trailingAtr : null,
+    breakeven_trigger_pct: c.breakevenEnabled && c.breakevenMode === "pct" ? c.breakevenValue : null,
+    breakeven_trigger_r: c.breakevenEnabled && c.breakevenMode === "r" ? c.breakevenValue : null,
+    scale_out_trigger_pct: c.scaleOutEnabled && c.scaleOutMode === "pct" ? c.scaleOutValue : null,
+    scale_out_trigger_r: c.scaleOutEnabled && c.scaleOutMode === "r" ? c.scaleOutValue : null,
+    scale_out_fraction_pct: c.scaleOutFractionPct,
+    time_stop_bars: c.timeStopEnabled ? c.timeStopBars : null,
+    time_stop_min_return_pct: c.timeStopMinReturnPct,
+    max_entries: c.maxEntries,
+    atr_period: c.atrPeriod,
+    trend_filter_ema: c.trendFilterEnabled ? c.trendEma : null,
+    adx_min: c.adxEnabled ? c.adxMin : null,
+    atr_pct_min: c.atrFilterEnabled ? c.atrPctMin : null,
+    atr_pct_max: c.atrFilterEnabled ? c.atrPctMax : null,
+    weekdays: c.weekdays.length === 7 ? null : c.weekdays,
+    hour_start: c.hoursEnabled ? c.hourStart : null,
+    hour_end: c.hoursEnabled ? c.hourEnd : null,
+    cooldown_bars: c.cooldownBars,
+    daily_loss_limit_pct: pctOrNull(c.dailyLossEnabled, c.dailyLossPct),
+    max_dd_limit_pct: pctOrNull(c.maxDdEnabled, c.maxDdPct),
+    dd_action: c.ddAction,
+    dd_pause_bars: c.ddPauseBars,
+    max_consecutive_losses: c.lossStreakEnabled ? c.lossStreak : null,
+    loss_pause_bars: c.lossPauseBars,
+    annualization: c.annualization,
+    oos_mode: c.oosMode,
+    oos_ratio: c.oosRatioPct / 100,
+    oos_date: c.oosDate || null,
+    benchmark: c.benchmark.trim() || null,
     ...patch,
   };
 }
@@ -162,9 +367,20 @@ export const useApp = create<AppState>()(
       toasts: [],
       console: [],
       theme: "light",
+      themeMode: "light",
+      profile: null,
+      fullscreenChart: false,
+      shortcutsOpen: false,
+      saveDialogOpen: false,
+      customSpecs: {},
 
       setView: (view) => set({ view }),
-      setConfig: (patch) => set((s) => ({ config: { ...s.config, ...patch } })),
+      setConfig: (patch) =>
+        set((s) => {
+          // Any manual change to a preset-controlled field detaches the active preset label.
+          const keepPreset = Object.keys(patch).every((k) => k === "activePreset" || k === "symbol" || k === "timeframe" || k === "start" || k === "end" || k === "strategy" || k === "params");
+          return { config: { ...s.config, ...patch, activePreset: "activePreset" in patch ? patch.activePreset ?? null : keepPreset ? s.config.activePreset : null } };
+        }),
       setParam: (key, value) =>
         set((s) => {
           const sid = s.config.strategy;
@@ -208,8 +424,13 @@ export const useApp = create<AppState>()(
       clearConsole: () => set({ console: [] }),
       setTheme: (theme) => {
         document.documentElement.dataset.theme = theme;
-        set({ theme });
+        set({ theme, themeMode: get().themeMode === "system" ? "system" : theme });
       },
+      setThemeMode: (themeMode) => set({ themeMode }),
+      setProfile: (profile) => set({ profile }),
+      setFullscreenChart: (fullscreenChart) => set({ fullscreenChart }),
+      setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+      setSaveDialogOpen: (saveDialogOpen) => set({ saveDialogOpen }),
 
       runBacktest: async (override) => {
         const s = get();
@@ -226,7 +447,7 @@ export const useApp = create<AppState>()(
         s.log("backtest", tr.t("console.running", { symbol: req.symbol, tf: req.timeframe, strategy: tr.strategyName(req.strategy) }));
         try {
           const result = await api.backtest(req);
-          set((st) => ({ result, running: false, runId: st.runId + 1 }));
+          set((st) => ({ result, running: false, runId: st.runId + 1, profile: result.profile }));
           get().log("backtest", result.log);
         } catch (e) {
           const msg = (e as Error).message;
@@ -238,7 +459,13 @@ export const useApp = create<AppState>()(
     }),
     {
       name: "backaxis-workspace",
-      version: 1,
+      version: 2,
+      migrate: (persisted) => persisted as AppState,
+      // New config keys get their defaults when an older workspace is loaded.
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<AppState>;
+        return { ...current, ...p, config: { ...defaultConfig, ...(p.config ?? {}) } };
+      },
       partialize: (s) => ({
         config: s.config,
         sideOpen: s.sideOpen,
@@ -246,6 +473,7 @@ export const useApp = create<AppState>()(
         bottomHeight: s.bottomHeight,
         bottomTab: s.bottomTab,
         theme: s.theme,
+        themeMode: s.themeMode,
         view: s.view,
       }),
       onRehydrateStorage: () => (state) => {

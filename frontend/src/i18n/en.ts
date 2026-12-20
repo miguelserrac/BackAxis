@@ -1,5 +1,7 @@
+import { enPro } from "./en_pro";
+
 /** English dictionary: the source of truth for every translation key. */
-export const en = {
+const enBase = {
   common: {
     backtest: "Backtest",
     buyHold: "Buy & Hold",
@@ -87,6 +89,7 @@ export const en = {
       "Mean reversion": "Mean reversion",
       Volatility: "Volatility",
       Momentum: "Momentum",
+      Custom: "Custom",
     } as Record<string, string>,
     ma_cross: {
       name: "Moving Average Crossover",
@@ -113,6 +116,36 @@ export const en = {
       short: "Donchian",
       description: "Turtle-style trend following: buy a close above the N-bar high, exit below the M-bar low.",
     },
+    turtle: {
+      name: "Turtle Trend (Donchian + EMA + ATR)",
+      short: "Turtle",
+      description: "Donchian breakout traded only in the direction of the long-term EMA, with a channel exit and an ATR chandelier exit.",
+    },
+    keltner: {
+      name: "Keltner Channel",
+      short: "Keltner",
+      description: "Breakout: trade closes outside the EMA ± ATR channel. Reversion: fade moves back inside the channel.",
+    },
+    supertrend: {
+      name: "SuperTrend",
+      short: "SuperTrend",
+      description: "Follows the SuperTrend direction: enters when the ATR-based trend line flips and reverses on the opposite flip.",
+    },
+    stoch_rsi: {
+      name: "Stochastic RSI Reversion",
+      short: "StochRSI",
+      description: "Buys when Stochastic RSI %K leaves the oversold zone and exits when it reaches overbought.",
+    },
+    vwap_reversion: {
+      name: "VWAP Reversion",
+      short: "VWAP",
+      description: "Buys stretches below the anchored VWAP band and exits on the return to VWAP (shorts mirror above).",
+    },
+    dual_momentum: {
+      name: "Dual Momentum",
+      short: "Dual mom.",
+      description: "Holds the asset only when its trailing return is positive (absolute) and beats the benchmark (relative).",
+    },
   },
   params: {
     fast: "Fast period",
@@ -128,10 +161,26 @@ export const en = {
     zero_filter: "Entry filter",
     entry_period: "Entry channel",
     exit_period: "Exit channel",
+    trend_ema: "Trend EMA",
+    atr_period: "ATR period",
+    atr_mult: "ATR multiple",
+    mult: "ATR multiple",
+    rsi_period: "RSI period",
+    stoch_period: "Stochastic period",
+    k: "%K smoothing",
+    d: "%D smoothing",
+    anchor: "VWAP anchor",
+    band: "Band (%)",
+    rolling_period: "Rolling bars",
+    lookback: "Lookback (bars)",
+    benchmark: "Benchmark",
+    rebalance: "Rebalance",
     byStrategy: {
       "macd.fast": "Fast EMA",
       "macd.slow": "Slow EMA",
       "rsi_reversion.period": "RSI period",
+      "keltner.period": "EMA period",
+      "supertrend.period": "ATR period",
     } as Record<string, string>,
     options: {
       SMA: "SMA",
@@ -142,6 +191,13 @@ export const en = {
       Upper: "Upper band",
       None: "None",
       "Above zero": "Above zero",
+      Session: "Session",
+      Week: "Week",
+      Month: "Month",
+      Rolling: "Rolling",
+      Monthly: "Monthly",
+      Weekly: "Weekly",
+      Daily: "Daily",
     } as Record<string, string>,
   },
   kpi: {
@@ -293,6 +349,7 @@ export const en = {
     data: "data",
     engine: "engine",
     footer: "Vectorized engine · next-bar execution",
+    footerEvents: "Event-driven engine · next-bar execution",
   },
   palette: {
     placeholder: "Search tickers (AAPL, EURUSD=X, BTC/USDT…) or type a command",
@@ -506,5 +563,8 @@ export const en = {
   },
 };
 
+export const en = { ...enBase, ...enPro };
+
 type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 export type Dictionary = Widen<typeof en>;
+export type DictionaryPro = Widen<typeof enPro>;

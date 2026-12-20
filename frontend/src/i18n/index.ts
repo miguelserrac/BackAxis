@@ -70,6 +70,12 @@ export function makeT(lang: Lang) {
   const t = ((key: string, vars?: Vars) => interpolate(lookup(dict, key) ?? lookup(en, key) ?? key, vars)) as TFn;
   /** Untyped lookup for keys built at runtime; returns `fallback` when missing. */
   const tx = (key: string, fallback: string, vars?: Vars) => interpolate(lookup(dict, key) ?? fallback, vars);
+  /** Array values (weekday / month labels). */
+  const arr = (key: string): string[] => {
+    let cur: unknown = dict;
+    for (const part of key.split(".")) cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[part] : undefined;
+    return Array.isArray(cur) ? (cur as string[]) : [];
+  };
   const helpers = {
     strategyName: (id: string, fallback = id) => tx(`strategies.${id}.name`, fallback),
     strategyShort: (id: string, fallback = id) => tx(`strategies.${id}.short`, fallback),
@@ -81,7 +87,7 @@ export function makeT(lang: Lang) {
     reason: (r: string) => dict.trades.reasons[r] ?? r,
     symbolType: (ty: string) => dict.symbols.types[ty] ?? ty,
   };
-  return { t, tx, lang, locale: lang === "es" ? "es-ES" : "en-US", ...helpers };
+  return { t, tx, arr, lang, locale: lang === "es" ? "es-ES" : "en-US", ...helpers };
 }
 
 export type I18n = ReturnType<typeof makeT>;

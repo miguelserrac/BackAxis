@@ -1,14 +1,14 @@
-import { CalendarRange, Download, FileUp, Moon, Play, Save, Sun } from "lucide-react";
+import { CalendarRange, Download, FileJson, FileSpreadsheet, FileText, FileUp, Moon, Play, Save, Sun } from "lucide-react";
 import { useRef } from "react";
 import { useExport } from "../../hooks/useExport";
 import { i18n, useT } from "../../i18n";
 import { api } from "../../lib/api";
 import { isoDate } from "../../lib/format";
 import type { Timeframe } from "../../lib/types";
-import { saveCurrent } from "../../store/actions";
 import { useApp } from "../../store/app";
 import { Button, IconButton } from "../ui/Button";
 import { Segmented } from "../ui/Field";
+import { MenuItem, Popover } from "../ui/Overlay";
 import { SymbolPicker } from "./SymbolPicker";
 
 const PRESETS = [
@@ -119,12 +119,38 @@ export function Ribbon() {
             e.target.value = "";
           }}
         />
-        <IconButton label={t("ribbon.save")} onClick={saveCurrent} disabled={!result}>
+        <IconButton label={t("ribbon.save")} onClick={() => useApp.getState().setSaveDialogOpen(true)} disabled={!result}>
           <Save className="h-4 w-4" />
         </IconButton>
-        <IconButton label={t("ribbon.export")} onClick={() => doExport("trades")} disabled={!result}>
-          <Download className="h-4 w-4" />
-        </IconButton>
+        <Popover
+          align="right"
+          width={240}
+          trigger={(open, toggle) => (
+            <IconButton label={t("exportMenu.title")} onClick={toggle} active={open}>
+              <Download className="h-4 w-4" />
+            </IconButton>
+          )}
+        >
+          {(close) => (
+            <>
+              <div className="eyebrow px-2 pt-1 pb-1">{t("exportMenu.title")}</div>
+              {(
+                [
+                  ["tearsheet", <FileText key="i" className="h-3.5 w-3.5" />],
+                  ["trades", <FileSpreadsheet key="i" className="h-3.5 w-3.5" />],
+                  ["equity", <FileSpreadsheet key="i" className="h-3.5 w-3.5" />],
+                  ["metrics", <FileSpreadsheet key="i" className="h-3.5 w-3.5" />],
+                  ["config", <FileJson key="i" className="h-3.5 w-3.5" />],
+                  ["result", <FileJson key="i" className="h-3.5 w-3.5" />],
+                ] as const
+              ).map(([k, icon]) => (
+                <MenuItem key={k} icon={icon} hint={k === "trades" ? "Ctrl E" : undefined} onClick={() => { close(); doExport(k); }}>
+                  {t(`exportMenu.${k}`)}
+                </MenuItem>
+              ))}
+            </>
+          )}
+        </Popover>
         <IconButton label={theme === "light" ? t("ribbon.darkMode") : t("ribbon.lightMode")} onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
           {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
         </IconButton>

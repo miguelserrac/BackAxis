@@ -24,7 +24,8 @@ export async function saveTextFile(defaultName: string, contents: string, title?
   if (isTauri()) {
     return invoke<string | null>("save_text_file", { defaultName, contents, title: title ?? null });
   }
-  const blob = new Blob([contents], { type: "text/csv;charset=utf-8" });
+  const type = defaultName.endsWith(".html") ? "text/html" : defaultName.endsWith(".json") ? "application/json" : "text/csv";
+  const blob = new Blob([contents], { type: `${type};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

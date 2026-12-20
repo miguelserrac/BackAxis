@@ -67,7 +67,7 @@ export function CompareView() {
 
   const addCurrent = () =>
     set({ runs: [...runs, { id: ++rid, symbol: config.symbol, strategy: config.strategy, params: resolveParams(config, strategies) }].slice(0, 12) });
-  const allStrategies = () => set({ runs: strategies.map((s) => ({ id: ++rid, symbol: config.symbol, strategy: s.id, params: null })) });
+  const allStrategies = () => set({ runs: strategies.slice(0, 12).map((s) => ({ id: ++rid, symbol: config.symbol, strategy: s.id, params: null })) });
   const acrossAssets = () =>
     set({
       runs: ["SPY", "QQQ", "AAPL", "GLD", "BTC-USD"].map((symbol) => ({ id: ++rid, symbol, strategy: config.strategy, params: resolveParams(config, strategies) })),
@@ -194,7 +194,7 @@ export function CompareView() {
                     type="number"
                     domain={["dataMin", "dataMax"]}
                     scale="time"
-                    tickFormatter={(t) => fmt.date(t).slice(0, intraday ? 10 : 7)}
+                    tickFormatter={(t) => (intraday ? fmt.date(t) : fmt.month(t))}
                     tick={{ fontSize: 10, fill: "var(--chart-text)", fontFamily: "var(--font-mono)" }}
                     tickLine={false}
                     axisLine={{ stroke: "var(--border)" }}

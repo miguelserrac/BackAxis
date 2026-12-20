@@ -1,7 +1,9 @@
 import type { Dictionary } from "./en";
+import { esPro } from "./es_pro";
 
 /** Diccionario en español (castellano). Debe tener exactamente las mismas claves que `en`. */
 export const es: Dictionary = {
+  ...esPro,
   common: {
     backtest: "Backtest",
     buyHold: "Buy & Hold",
@@ -89,6 +91,7 @@ export const es: Dictionary = {
       "Mean reversion": "Reversión a la media",
       Volatility: "Volatilidad",
       Momentum: "Momento",
+      Custom: "Personalizada",
     },
     ma_cross: {
       name: "Cruce de medias móviles",
@@ -115,6 +118,36 @@ export const es: Dictionary = {
       short: "Donchian",
       description: "Seguimiento de tendencia estilo Turtle: compra un cierre por encima del máximo de N velas y sale por debajo del mínimo de M velas.",
     },
+    turtle: {
+      name: "Tendencia Turtle (Donchian + EMA + ATR)",
+      short: "Turtle",
+      description: "Ruptura de Donchian solo a favor de la EMA de largo plazo, con salida por canal y salida chandelier por ATR.",
+    },
+    keltner: {
+      name: "Canal de Keltner",
+      short: "Keltner",
+      description: "Ruptura: opera cierres fuera del canal EMA ± ATR. Reversión: opera la vuelta al interior del canal.",
+    },
+    supertrend: {
+      name: "SuperTrend",
+      short: "SuperTrend",
+      description: "Sigue la dirección del SuperTrend: entra cuando la línea basada en ATR cambia de sentido y se gira con el cambio contrario.",
+    },
+    stoch_rsi: {
+      name: "Reversión con RSI estocástico",
+      short: "StochRSI",
+      description: "Compra cuando el %K del RSI estocástico sale de la sobreventa y cierra al alcanzar la sobrecompra.",
+    },
+    vwap_reversion: {
+      name: "Reversión a VWAP",
+      short: "VWAP",
+      description: "Compra alejamientos por debajo de la banda del VWAP anclado y sale al volver al VWAP (los cortos, simétricos por encima).",
+    },
+    dual_momentum: {
+      name: "Momentum dual",
+      short: "Momentum dual",
+      description: "Mantiene el activo solo si su rentabilidad reciente es positiva (absoluta) y supera al benchmark (relativa).",
+    },
   },
   params: {
     fast: "Periodo rápido",
@@ -130,10 +163,26 @@ export const es: Dictionary = {
     zero_filter: "Filtro de entrada",
     entry_period: "Canal de entrada",
     exit_period: "Canal de salida",
+    trend_ema: "EMA de tendencia",
+    atr_period: "Periodo del ATR",
+    atr_mult: "Múltiplo de ATR",
+    mult: "Múltiplo de ATR",
+    rsi_period: "Periodo del RSI",
+    stoch_period: "Periodo estocástico",
+    k: "Suavizado %K",
+    d: "Suavizado %D",
+    anchor: "Anclaje del VWAP",
+    band: "Banda (%)",
+    rolling_period: "Velas (rodante)",
+    lookback: "Ventana (velas)",
+    benchmark: "Benchmark",
+    rebalance: "Rebalanceo",
     byStrategy: {
       "macd.fast": "EMA rápida",
       "macd.slow": "EMA lenta",
       "rsi_reversion.period": "Periodo del RSI",
+      "keltner.period": "Periodo de la EMA",
+      "supertrend.period": "Periodo del ATR",
     },
     options: {
       SMA: "SMA",
@@ -144,6 +193,13 @@ export const es: Dictionary = {
       Upper: "Banda superior",
       None: "Ninguno",
       "Above zero": "Por encima de cero",
+      Session: "Sesión",
+      Week: "Semana",
+      Month: "Mes",
+      Rolling: "Rodante",
+      Monthly: "Mensual",
+      Weekly: "Semanal",
+      Daily: "Diario",
     },
   },
   kpi: {
@@ -295,6 +351,7 @@ export const es: Dictionary = {
     data: "datos",
     engine: "motor",
     footer: "Motor vectorizado · ejecución en la vela siguiente",
+    footerEvents: "Motor por eventos · ejecución en la vela siguiente",
   },
   palette: {
     placeholder: "Busca tickers (AAPL, EURUSD=X, BTC/USDT…) o escribe un comando",

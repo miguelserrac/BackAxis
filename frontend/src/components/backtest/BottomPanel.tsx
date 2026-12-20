@@ -1,4 +1,4 @@
-import { BarChart3, ChevronDown, ChevronUp, Download, Eraser, ListOrdered, Scale, Terminal } from "lucide-react";
+import { BarChart3, ChevronDown, ChevronUp, Dices, Download, Eraser, FileSpreadsheet, ListOrdered, ScatterChart, Scale, Terminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useRef } from "react";
 import { useT } from "../../i18n";
@@ -9,7 +9,10 @@ import { IconButton } from "../ui/Button";
 import { EmptyState, Skeleton, Tabs } from "../ui/Misc";
 import { ComparisonTable } from "./ComparisonTable";
 import { ConsolePanel } from "./ConsolePanel";
+import { MaeMfe } from "./MaeMfe";
 import { MetricsPanel } from "./MetricsPanel";
+import { MonteCarloPanel } from "./MonteCarloPanel";
+import { Tearsheet } from "./Tearsheet";
 import { TradeLog } from "./TradeLog";
 
 export function BottomPanel() {
@@ -60,6 +63,9 @@ export function BottomPanel() {
         tabs={[
           { value: "trades", label: t("bottom.tradeLog"), icon: <ListOrdered className="h-3.5 w-3.5" />, count: result?.trades.length },
           { value: "metrics", label: t("bottom.metrics"), icon: <BarChart3 className="h-3.5 w-3.5" /> },
+          { value: "tearsheet", label: t("dock.tearsheet"), icon: <FileSpreadsheet className="h-3.5 w-3.5" /> },
+          { value: "mae", label: t("dock.mae"), icon: <ScatterChart className="h-3.5 w-3.5" /> },
+          { value: "montecarlo", label: t("dock.montecarlo"), icon: <Dices className="h-3.5 w-3.5" /> },
           { value: "comparison", label: t("bottom.vsBH"), icon: <Scale className="h-3.5 w-3.5" /> },
           { value: "log", label: t("bottom.log"), icon: <Terminal className="h-3.5 w-3.5" /> },
         ]}
@@ -94,6 +100,8 @@ export function BottomPanel() {
             >
               {tab === "log" ? (
                 <ConsolePanel />
+              ) : tab === "montecarlo" ? (
+                <MonteCarloPanel />
               ) : running ? (
                 <div className="space-y-2 p-3">
                   {Array.from({ length: 6 }).map((_, i) => (
@@ -106,6 +114,10 @@ export function BottomPanel() {
                 <TradeLog trades={result.trades} intraday={intraday} onSelect={onSelect} selected={focusTrade} />
               ) : tab === "metrics" ? (
                 <MetricsPanel result={result} />
+              ) : tab === "tearsheet" ? (
+                <Tearsheet result={result} />
+              ) : tab === "mae" ? (
+                <MaeMfe result={result} />
               ) : (
                 <ComparisonTable m={result.metrics} />
               )}

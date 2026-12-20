@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Database, GitCompareArrows, Grid3x3, LayoutDashboard, PanelLeft, Settings } from "lucide-react";
+import { Blocks, Database, GitCompareArrows, Grid3x3, LayoutDashboard, PanelLeft, PieChart, Settings } from "lucide-react";
 import { motion } from "motion/react";
 import { useT, type TKey } from "../../i18n";
 import { useApp, type View } from "../../store/app";
@@ -8,7 +8,9 @@ const ITEMS: { view: View; label: TKey; short: TKey; icon: typeof LayoutDashboar
   { view: "backtest", label: "nav.backtest", short: "nav.backtest", icon: LayoutDashboard, key: "1" },
   { view: "compare", label: "nav.compare", short: "nav.compare", icon: GitCompareArrows, key: "2" },
   { view: "optimize", label: "nav.optimize", short: "nav.optimize", icon: Grid3x3, key: "3" },
-  { view: "data", label: "nav.data", short: "nav.dataShort", icon: Database, key: "4" },
+  { view: "portfolio", label: "navPro.portfolio", short: "navPro.portfolio", icon: PieChart, key: "4" },
+  { view: "builder", label: "navPro.builder", short: "navPro.builderShort", icon: Blocks, key: "5" },
+  { view: "data", label: "nav.data", short: "nav.dataShort", icon: Database, key: "6" },
 ];
 
 const spring = { type: "spring", stiffness: 520, damping: 40 } as const;
@@ -54,7 +56,7 @@ export function NavRail() {
           <PanelLeft className={clsx("h-[17px] w-[17px] transition-colors", sideOpen ? "text-ink" : "text-ink-3")} strokeWidth={1.7} />
         </RailButton>
       )}
-      <RailButton active={view === "settings"} label={`${t("nav.settings")} (Ctrl+5)`} short={t("nav.settings")} onClick={() => setView("settings")}>
+      <RailButton active={view === "settings"} label={`${t("nav.settings")} (Ctrl+7)`} short={t("nav.settings")} onClick={() => setView("settings")}>
         <Settings className="h-[17px] w-[17px]" strokeWidth={1.7} />
       </RailButton>
     </nav>

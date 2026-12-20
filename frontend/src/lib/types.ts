@@ -19,7 +19,13 @@ export interface StrategyInfo {
   category: string;
   description: string;
   params: ParamSpec[];
+  needs_benchmark?: boolean;
+  source?: "builtin" | "user" | "custom";
 }
+
+export type Direction = "long" | "short" | "both";
+export type OrderType = "market" | "limit" | "stop";
+export type SizingMode = "percent" | "risk" | "fixed" | "vol_target" | "kelly";
 
 export interface BacktestRequest {
   symbol: string;
@@ -28,14 +34,64 @@ export interface BacktestRequest {
   end: string | null;
   strategy: string;
   params: Record<string, ParamValue>;
+  custom_spec?: BuilderSpec | null;
   initial_capital: number;
-  commission_pct: number;
-  slippage_pct: number;
-  position_size_pct: number;
-  stop_loss_pct: number | null;
-  take_profit_pct: number | null;
   refresh?: boolean;
   label?: string | null;
+  commission_pct: number;
+  commission_maker_pct?: number | null;
+  min_commission?: number;
+  slippage_pct: number;
+  spread_pct?: number;
+  slippage_mode?: "fixed" | "atr";
+  slippage_atr?: number;
+  borrow_rate_pct?: number;
+  funding_rate_pct?: number;
+  direction?: Direction;
+  order_type?: OrderType;
+  order_offset_pct?: number;
+  order_valid_bars?: number;
+  sizing?: SizingMode;
+  position_size_pct: number;
+  risk_per_trade_pct?: number;
+  fixed_amount?: number;
+  vol_target_pct?: number;
+  kelly_fraction?: number;
+  kelly_cap_pct?: number;
+  max_leverage?: number;
+  stop_loss_pct: number | null;
+  stop_atr?: number | null;
+  take_profit_pct: number | null;
+  trailing_stop_pct?: number | null;
+  trailing_atr?: number | null;
+  breakeven_trigger_pct?: number | null;
+  breakeven_trigger_r?: number | null;
+  scale_out_trigger_pct?: number | null;
+  scale_out_trigger_r?: number | null;
+  scale_out_fraction_pct?: number;
+  time_stop_bars?: number | null;
+  time_stop_min_return_pct?: number;
+  max_entries?: number;
+  atr_period?: number;
+  trend_filter_ema?: number | null;
+  adx_min?: number | null;
+  atr_pct_min?: number | null;
+  atr_pct_max?: number | null;
+  weekdays?: number[] | null;
+  hour_start?: number | null;
+  hour_end?: number | null;
+  cooldown_bars?: number;
+  daily_loss_limit_pct?: number | null;
+  max_dd_limit_pct?: number | null;
+  dd_action?: "pause" | "reduce";
+  dd_pause_bars?: number;
+  max_consecutive_losses?: number | null;
+  loss_pause_bars?: number;
+  annualization?: "auto" | "observed";
+  oos_mode?: "none" | "ratio" | "date";
+  oos_ratio?: number;
+  oos_date?: string | null;
+  benchmark?: string | null;
 }
 
 export interface Metrics {
@@ -73,6 +129,23 @@ export interface Metrics {
   years: number;
   bars: number;
   periods_per_year: number;
+  omega: number | null;
+  ulcer_index: number | null;
+  recovery_factor: number | null;
+  var_95_pct: number | null;
+  var_99_pct: number | null;
+  cvar_95_pct: number | null;
+  skewness: number | null;
+  kurtosis: number | null;
+  sqn: number | null;
+  expectancy_r: number | null;
+  payoff_ratio: number | null;
+  kelly_pct: number | null;
+  max_consec_wins: number;
+  max_consec_losses: number;
+  long_trades: number;
+  short_trades: number;
+  total_financing: number;
 }
 
 export interface Trade {
@@ -87,7 +160,16 @@ export interface Trade {
   return_pct: number;
   bars_held: number;
   duration_s: number;
-  exit_reason: "Signal" | "Stop-Loss" | "Take-Profit" | "End of data";
+  exit_reason: string;
+  direction: 1 | -1;
+  mae_pct: number;
+  mfe_pct: number;
+  r_multiple: number | null;
+  financing: number;
+  partial_exits: number;
+  initial_stop: number | null;
+  initial_target: number | null;
+  equity_at_entry: number;
 }
 
 export interface LogEntry {
@@ -110,8 +192,64 @@ export interface Oscillator {
   histogram: (number | null)[] | null;
 }
 
+export interface AssetProfile {
+  symbol: string;
+  asset_class: "equity" | "index" | "forex" | "crypto" | "future";
+  currency: string;
+  currency_symbol: string;
+  price_decimals: number;
+  trading_days: number;
+  commission_taker: number;
+  commission_maker: number;
+  spread: number;
+  slippage: number;
+  borrow_rate: number;
+  funding_rate: number;
+  benchmark: string;
+}
+
+export interface GroupStat {
+  trades: number;
+  win_rate_pct: number;
+  avg_return_pct: number;
+  pnl: number;
+}
+
+export interface Analytics {
+  monthly: { year: number; months: (number | null)[]; total: number | null }[];
+  breakdowns: {
+    weekday: Record<string, GroupStat>;
+    hour: Record<string, GroupStat>;
+    regime: Record<string, GroupStat>;
+    direction: Record<string, GroupStat>;
+    regime_thresholds_pct: (number | null)[];
+  };
+  rolling: { window: number; sharpe: (number | null)[]; beta: (number | null)[]; correlation: (number | null)[] };
+  benchmark_symbol: string;
+}
+
+export interface SplitResult {
+  index: number;
+  time: number;
+  is: Metrics;
+  oos: Metrics;
+}
+
+export interface GuardWarning {
+  code: "few_trades" | "no_oos" | "zero_costs" | "short_history" | "params_vs_trades" | "too_good";
+  [k: string]: number | string;
+}
+
 export interface BacktestResult {
   candles: { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] };
+  position: number[];
+  profile: AssetProfile;
+  annualization: { periods_per_year: number; mode: string };
+  engine: "events" | "vectorized";
+  analytics: Analytics;
+  split: SplitResult | null;
+  warnings: GuardWarning[];
+  events: { index: number; time: number; kind: string }[];
   equity: number[];
   benchmark: number[];
   drawdown: number[];
@@ -170,6 +308,7 @@ export interface OptimizeCell {
   y?: number;
   valid: boolean;
   metrics?: CellMetrics;
+  oos?: CellMetrics;
 }
 
 export interface OptimizeResult {
@@ -182,8 +321,178 @@ export interface OptimizeResult {
   elapsed_ms: number;
   combinations: number;
   mode: string;
+  split: { index: number; time: number } | null;
   log: LogEntry[];
   bars: number;
+}
+
+export interface WalkForwardResult {
+  metric: string;
+  mode: string;
+  folds: {
+    fold: number;
+    train: [number, number];
+    test: [number, number];
+    params: Record<string, number>;
+    is_metric: number | null;
+    oos_metric: number | null;
+    is_return_pct: number | null;
+    oos_return_pct: number | null;
+    oos_trades: number | null;
+  }[];
+  wfe_pct: number | null;
+  metrics: Metrics;
+  equity: { t: number[]; v: number[]; b: number[] };
+  elapsed_ms: number;
+  log: LogEntry[];
+}
+
+export interface HistBin {
+  x0: number;
+  x1: number;
+  n: number;
+}
+
+export interface MonteCarloResult {
+  method: string;
+  iterations: number;
+  unit: "trades" | "bars";
+  steps: number[];
+  fan: { p5: number[]; p25: number[]; p50: number[]; p75: number[]; p95: number[] };
+  final_return: { p5: number; p50: number; p95: number; mean: number; hist: HistBin[] };
+  max_drawdown: { p5: number; p50: number; p95: number; hist: HistBin[] };
+  prob_loss_pct: number;
+  prob_ruin_pct: number;
+  prob_final_below_pct: number;
+  ruin_threshold_pct: number;
+  original: { return_pct: number; max_drawdown_pct: number };
+  elapsed_ms: number;
+  log: LogEntry[];
+}
+
+export interface PortfolioRequest {
+  symbols: string[];
+  weights: number[] | null;
+  weighting: "manual" | "equal" | "inverse_vol";
+  rebalance: "none" | "monthly" | "quarterly" | "annual" | "threshold";
+  threshold_pct: number;
+  vol_lookback: number;
+  timeframe: Timeframe;
+  start: string | null;
+  end: string | null;
+  initial_capital: number;
+  commission_pct: number;
+  slippage_pct: number;
+  benchmark: string | null;
+}
+
+export interface PortfolioResult {
+  symbols: string[];
+  t: number[];
+  equity: number[];
+  growth: Record<string, number[]>;
+  benchmark: number[] | null;
+  benchmark_symbol: string | null;
+  metrics: Metrics;
+  components: {
+    symbol: string;
+    avg_weight_pct: number;
+    risk_contribution_pct: number;
+    return_contribution_pct: number;
+    total_return_pct: number;
+    cagr_pct: number | null;
+    volatility_pct: number | null;
+    max_drawdown_pct: number;
+    sharpe: number | null;
+  }[];
+  correlation: number[][];
+  weights_history: { time: number; weights: number[] }[];
+  rebalances: number;
+  turnover: number;
+  total_costs: number;
+  elapsed_ms: number;
+  log: LogEntry[];
+}
+
+export type Comparator = "crosses_above" | "crosses_below" | "gt" | "lt" | "gte" | "lte" | "between";
+
+export interface Operand {
+  kind: "price" | "number" | "indicator";
+  field?: string | null;
+  value?: number | null;
+  name?: string | null;
+  params?: Record<string, number | string>;
+  output?: string | null;
+}
+
+export interface Rule {
+  type: "rule";
+  left: Operand;
+  cmp: Comparator;
+  right: Operand;
+  right2?: Operand | null;
+}
+
+export interface RuleGroup {
+  type: "group";
+  op: "and" | "or";
+  rules: (Rule | RuleGroup)[];
+}
+
+export interface BuilderSpec {
+  name: string;
+  description: string;
+  long_entry: RuleGroup | null;
+  long_exit: RuleGroup | null;
+  short_entry: RuleGroup | null;
+  short_exit: RuleGroup | null;
+}
+
+export interface BuilderCatalog {
+  indicators: Record<string, { params: Record<string, number | string>; outputs: string[] }>;
+  price_fields: string[];
+  comparators: Comparator[];
+}
+
+export interface CustomStrategy {
+  id: number;
+  name: string;
+  spec: BuilderSpec;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface UserStrategiesInfo {
+  folder: string;
+  loaded: StrategyInfo[];
+  errors: { file: string; error: string }[];
+  template: string;
+}
+
+export interface Watchlist {
+  id: number;
+  name: string;
+  symbols: string[];
+  created_at: number;
+}
+
+export interface StudyLine {
+  name: string;
+  values: (number | null)[];
+}
+
+export interface Study {
+  id: string;
+  name: string;
+  band?: boolean;
+  levels?: number[];
+  histogram?: (number | null)[];
+  lines: StudyLine[];
+}
+
+export interface IndicatorsResult {
+  overlays: Study[];
+  oscillators: Study[];
 }
 
 export interface CachedSeries {
@@ -205,6 +514,9 @@ export interface SavedBacktest {
   created_at: number;
   request: BacktestRequest;
   summary: Partial<Metrics> & { strategy_name?: string };
+  tags: string[];
+  notes: string;
+  curve?: [number, number][];
 }
 
 export interface Settings {

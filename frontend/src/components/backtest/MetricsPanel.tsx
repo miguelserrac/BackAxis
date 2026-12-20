@@ -2,13 +2,12 @@ import clsx from "clsx";
 import { motion } from "motion/react";
 import { memo } from "react";
 import { useT, type TFn } from "../../i18n";
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fmt, toneClass } from "../../lib/format";
 import type { BacktestResult, Metrics } from "../../lib/types";
 
 type Row = [string, string, string?];
 
-function groups(m: Metrics, t: TFn): { title: string; rows: Row[] }[] {
+function groups(m: Metrics, t: TFn, ppy: number): { title: string; rows: Row[] }[] {
   return [
     {
       title: t("metrics.groups.returns"),
@@ -18,7 +17,8 @@ function groups(m: Metrics, t: TFn): { title: string; rows: Row[] }[] {
         [t("metrics.netProfit"), fmt.money(m.net_profit), toneClass(m.net_profit)],
         [t("metrics.totalReturn"), fmt.pct(m.total_return_pct), toneClass(m.total_return_pct)],
         [t("metrics.cagr"), fmt.pct(m.cagr_pct), toneClass(m.cagr_pct)],
-        [t("metrics.exposure"), fmt.pct(m.exposure_pct, 1, false)],
+        [t("metricsPro.timeInMarket"), fmt.pct(m.exposure_pct, 1, false)],
+        [t("metricsPro.financing"), fmt.money(m.total_financing)],
       ],
     },
     {
@@ -29,6 +29,7 @@ function groups(m: Metrics, t: TFn): { title: string; rows: Row[] }[] {
         [t("metrics.sharpe"), fmt.num(m.sharpe)],
         [t("metrics.sortino"), fmt.num(m.sortino)],
         [t("metrics.calmar"), fmt.num(m.calmar)],
+        [t("metricsPro.omega"), fmt.num(m.omega)],
         [t("metrics.beta"), fmt.num(m.beta)],
       ],
     },
@@ -36,82 +37,103 @@ function groups(m: Metrics, t: TFn): { title: string; rows: Row[] }[] {
       title: t("metrics.groups.trades"),
       rows: [
         [t("metrics.totalTrades"), fmt.int(m.total_trades)],
+        [t("metricsPro.longShort"), `${m.long_trades} / ${m.short_trades}`],
         [t("metrics.winRate"), fmt.pct(m.win_rate_pct, 1, false)],
         [t("metrics.profitFactor"), m.profit_factor === null ? (m.total_trades ? "∞" : "—") : fmt.num(m.profit_factor)],
+        [t("metricsPro.payoff"), fmt.num(m.payoff_ratio)],
         [t("metrics.avgTrade"), fmt.pct(m.avg_trade_pct), toneClass(m.avg_trade_pct)],
-        [t("metrics.bestWorst"), `${fmt.pct(m.best_trade_pct, 1)} / ${fmt.pct(m.worst_trade_pct, 1)}`],
-        [t("metrics.avgWinLoss"), `${fmt.money(m.avg_win, 0)} / ${fmt.money(m.avg_loss, 0)}`],
+        [t("metricsPro.streaks"), `${m.max_consec_wins} / ${m.max_consec_losses}`],
       ],
     },
     {
-      title: t("metrics.groups.execution"),
+      title: t("metricsPro.advanced"),
       rows: [
-        [t("metrics.avgDuration"), m.avg_duration_days === null ? "—" : `${fmt.num(m.avg_duration_days, 1)} ${t("common.days")}`],
-        [t("metrics.avgBars"), fmt.num(m.avg_bars_held, 1)],
-        [t("metrics.totalCommission"), fmt.money(m.total_commission)],
+        [t("metricsPro.sqn"), fmt.num(m.sqn)],
         [t("metrics.expectancy"), fmt.money(m.expectancy), toneClass(m.expectancy)],
-        [t("metrics.bars"), fmt.int(m.bars)],
-        [t("metrics.barsPerYear"), fmt.num(m.periods_per_year, 0)],
+        [t("metricsPro.expectancyR"), m.expectancy_r === null ? "—" : `${fmt.num(m.expectancy_r)} R`, toneClass(m.expectancy_r)],
+        [t("metricsPro.kelly"), fmt.pct(m.kelly_pct, 1, false)],
+        [t("metricsPro.recovery"), fmt.num(m.recovery_factor)],
+        [t("metricsPro.ulcer"), fmt.num(m.ulcer_index)],
+        [t("metrics.avgDuration"), m.avg_duration_days === null ? "—" : `${fmt.num(m.avg_duration_days, 1)} ${t("common.days")}`],
+      ],
+    },
+    {
+      title: t("metricsPro.distribution"),
+      rows: [
+        [t("metricsPro.var95"), fmt.pct(m.var_95_pct, 2, false), "text-neg"],
+        [t("metricsPro.var99"), fmt.pct(m.var_99_pct, 2, false), "text-neg"],
+        [t("metricsPro.cvar95"), fmt.pct(m.cvar_95_pct, 2, false), "text-neg"],
+        [t("metricsPro.skew"), fmt.num(m.skewness)],
+        [t("metricsPro.kurt"), fmt.num(m.kurtosis)],
+        [t("metrics.totalCommission"), fmt.money(m.total_commission)],
+        [t("metricsPro.annualization"), fmt.num(ppy, 0)],
       ],
     },
   ];
 }
 
-function histogram(r: BacktestResult) {
-  const rets = r.trades.map((t) => t.return_pct);
-  if (!rets.length) return [];
-  const lo = Math.floor(Math.min(...rets));
-  const hi = Math.ceil(Math.max(...rets));
-  const bins = Math.min(24, Math.max(6, Math.round(Math.sqrt(rets.length) * 2)));
-  const w = Math.max((hi - lo) / bins, 0.25);
-  const out = Array.from({ length: bins }, (_, i) => ({ x: lo + i * w, n: 0 }));
-  rets.forEach((v) => {
-    const i = Math.min(bins - 1, Math.max(0, Math.floor((v - lo) / w)));
-    out[i].n++;
-  });
-  return out.map((b) => ({ label: `${b.x.toFixed(1)}%`, mid: b.x + w / 2, n: b.n }));
-}
+const SPLIT_ROWS: { key: keyof Metrics; label: string; f: (v: number | null) => string }[] = [
+  { key: "total_return_pct", label: "metrics.totalReturn", f: (v) => fmt.pct(v) },
+  { key: "cagr_pct", label: "metrics.cagr", f: (v) => fmt.pct(v) },
+  { key: "sharpe", label: "metrics.sharpe", f: (v) => fmt.num(v) },
+  { key: "sortino", label: "metrics.sortino", f: (v) => fmt.num(v) },
+  { key: "max_drawdown_pct", label: "metrics.maxDD", f: (v) => fmt.pct(v, 2, false) },
+  { key: "win_rate_pct", label: "metrics.winRate", f: (v) => fmt.pct(v, 1, false) },
+  { key: "profit_factor", label: "metrics.profitFactor", f: (v) => fmt.num(v) },
+  { key: "total_trades", label: "metrics.totalTrades", f: (v) => fmt.int(v) },
+];
 
 function MetricsPanelImpl({ result }: { result: BacktestResult }) {
-  const { t } = useT();
-  const hist = histogram(result);
+  const { t, tx } = useT();
+  const split = result.split;
   return (
-    <div className="flex h-full min-h-0 gap-3 overflow-auto p-3" data-selectable>
-      <div className="grid min-w-0 flex-[3] grid-cols-2 gap-x-6 gap-y-3 xl:grid-cols-4">
-        {groups(result.metrics, t).map((g, gi) => (
-          <motion.div key={gi} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: gi * 0.06, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+    <div className="flex h-full min-h-0 gap-4 overflow-auto p-3" data-selectable>
+      <div className="grid min-w-0 flex-[3] grid-cols-2 gap-x-6 gap-y-3 xl:grid-cols-5">
+        {groups(result.metrics, t, result.annualization?.periods_per_year ?? result.metrics.periods_per_year).map((g, gi) => (
+          <motion.div key={gi} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: gi * 0.05, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
             <div className="eyebrow mb-1.5 font-semibold">{g.title}</div>
             <div className="divide-y divide-line/70">
               {g.rows.map(([k, v, cls]) => (
-                <div key={k} className="flex items-center justify-between py-1 text-xs">
-                  <span className="text-ink-2">{k}</span>
-                  <span className={clsx("num font-medium", cls ?? "text-ink")}>{v}</span>
+                <div key={k} className="flex items-center justify-between gap-2 py-1 text-xs">
+                  <span className="truncate text-ink-2">{k}</span>
+                  <span className={clsx("num shrink-0 font-medium", cls ?? "text-ink")}>{v}</span>
                 </div>
               ))}
             </div>
           </motion.div>
         ))}
       </div>
-      <div className="hidden min-w-[260px] flex-[1.2] flex-col lg:flex">
-        <div className="eyebrow mb-1.5 font-semibold">{t("metrics.distribution")}</div>
-        <div className="min-h-0 flex-1">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={hist} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
-              <XAxis dataKey="label" tick={{ fontSize: 9, fill: "var(--text-3)" }} interval="preserveStartEnd" tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 9, fill: "var(--text-3)" }} tickLine={false} axisLine={false} />
-              <Tooltip
-                cursor={{ fill: "var(--surface-3)" }}
-                contentStyle={{ background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 11 }}
-                formatter={(v) => [v, t("metrics.tradesUnit")]}
-              />
-              <Bar dataKey="n" radius={[2, 2, 0, 0]} animationDuration={700} animationEasing="ease-out">
-                {hist.map((b, i) => (
-                  <Cell key={i} fill={b.mid >= 0 ? "var(--pos)" : "var(--neg)"} fillOpacity={0.6} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+      <div className="hidden min-w-[300px] flex-[1.15] lg:block">
+        <div className="eyebrow mb-1.5 font-semibold">{t("metricsPro.isOos")}</div>
+        {split ? (
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-[10px] text-ink-3">
+                <th className="py-1 text-left font-medium" />
+                <th className="py-1 text-right font-medium">{t("metricsPro.is")}</th>
+                <th className="py-1 text-right font-medium">{t("metricsPro.oos")}</th>
+                <th className="py-1 text-right font-medium">{t("metricsPro.delta")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line/70">
+              {SPLIT_ROWS.map((r, i) => {
+                const a = split.is[r.key] as number | null;
+                const b = split.oos[r.key] as number | null;
+                const d = a !== null && b !== null ? b - a : null;
+                return (
+                  <motion.tr key={r.key} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 + i * 0.03 }}>
+                    <td className="py-1 text-ink-2">{tx(r.label, r.label)}</td>
+                    <td className="num py-1 text-right text-ink-2">{r.f(a)}</td>
+                    <td className="num py-1 text-right font-medium text-ink">{r.f(b)}</td>
+                    <td className={clsx("num py-1 text-right", d === null ? "text-ink-3" : d >= 0 ? "text-pos" : "text-neg")}>{d === null ? "—" : fmt.num(d)}</td>
+                  </motion.tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <p className="text-[11px] leading-relaxed text-ink-3">{t("metricsPro.noSplit")}</p>
+        )}
       </div>
     </div>
   );

@@ -37,7 +37,7 @@ export function StatusBar() {
       )}
       <div className="flex-1" />
       <span className="flex items-center gap-1">
-        <Cpu className="h-3 w-3" /> {t("status.footer")}
+        <Cpu className="h-3 w-3" /> {result?.engine === "events" ? t("status.footerEvents") : t("status.footer")}
       </span>
       <span>BackAxis</span>
     </footer>
