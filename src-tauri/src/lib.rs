@@ -14,11 +14,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
+use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, RunEvent, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 const ENGINE_NAME: &str = "backaxis-engine";
 const DEV_PORT: u16 = 8765;
+
+/// Update manifests published by the release workflow.
+const STABLE_ENDPOINT: &str = "https://github.com/miguelserrac/BackAxis/releases/latest/download/latest.json";
+const PRERELEASE_ENDPOINT: &str =
+    "https://github.com/miguelserrac/BackAxis/releases/download/updater-channel/prerelease.json";
 
 struct Engine {
     url: String,
@@ -168,12 +176,23 @@ async fn save_text_file(
     contents: String,
     title: Option<String>,
 ) -> Result<Option<String>, String> {
+    let ext = Path::new(&default_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("txt")
+        .to_lowercase();
+    let label = match ext.as_str() {
+        "csv" => "CSV",
+        "json" => "JSON",
+        "html" | "htm" => "HTML",
+        _ => "File",
+    };
     let picked = app
         .dialog()
         .file()
         .set_title(title.as_deref().unwrap_or("Export"))
         .set_file_name(&default_name)
-        .add_filter("CSV", &["csv"])
+        .add_filter(label, &[ext.as_str()])
         .blocking_save_file();
     let Some(file_path) = picked else {
         return Ok(None);
@@ -181,6 +200,86 @@ async fn save_text_file(
     let path = file_path.into_path().map_err(|e| e.to_string())?;
     fs::write(&path, contents).map_err(|e| e.to_string())?;
     Ok(Some(path.display().to_string()))
+}
+
+// ------------------------------------------------------------------ updates
+
+#[derive(Default)]
+struct PendingUpdate(Mutex<Option<Update>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    version: String,
+    current_version: String,
+    notes: Option<String>,
+    date: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "camelCase")]
+enum DownloadEvent {
+    #[serde(rename_all = "camelCase")]
+    Started { content_length: Option<u64> },
+    #[serde(rename_all = "camelCase")]
+    Progress { chunk_length: usize },
+    Finished,
+}
+
+/// Checks the selected channel ("stable" or "prerelease") and keeps the result
+/// so `install_update` can download exactly what the user was shown.
+#[tauri::command]
+async fn check_update(
+    app: AppHandle,
+    pending: State<'_, PendingUpdate>,
+    channel: String,
+) -> Result<Option<UpdateInfo>, String> {
+    let endpoint = if channel == "prerelease" { PRERELEASE_ENDPOINT } else { STABLE_ENDPOINT };
+    let url = endpoint.parse().map_err(|e| format!("{e}"))?;
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![url])
+        .map_err(|e| e.to_string())?
+        .build()
+        .map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    let info = update.as_ref().map(|u| UpdateInfo {
+        version: u.version.clone(),
+        current_version: u.current_version.clone(),
+        notes: u.body.clone(),
+        date: u.date.map(|d| d.to_string()),
+    });
+    *pending.0.lock().map_err(|e| e.to_string())? = update;
+    Ok(info)
+}
+
+/// Downloads and installs the pending update, streaming progress to the UI.
+/// On Windows the installer takes over and the app exits when it starts.
+#[tauri::command]
+async fn install_update(pending: State<'_, PendingUpdate>, on_event: Channel<DownloadEvent>) -> Result<(), String> {
+    let update = pending
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .take()
+        .ok_or_else(|| "No pending update".to_string())?;
+    let mut started = false;
+    let progress = on_event.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                if !started {
+                    let _ = progress.send(DownloadEvent::Started { content_length: total });
+                    started = true;
+                }
+                let _ = progress.send(DownloadEvent::Progress { chunk_length: chunk });
+            },
+            move || {
+                let _ = on_event.send(DownloadEvent::Finished);
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -194,12 +293,21 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .manage(PendingUpdate::default())
         .setup(|app| {
             let engine = start_engine(app.handle());
             app.manage(engine);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend_url, engine_log_path, save_text_file])
+        .invoke_handler(tauri::generate_handler![
+            backend_url,
+            engine_log_path,
+            save_text_file,
+            check_update,
+            install_update
+        ])
         .build(tauri::generate_context!())
         .expect("error while building BackAxis");
 
