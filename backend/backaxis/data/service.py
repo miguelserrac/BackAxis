@@ -9,6 +9,7 @@ been incomplete when it was saved).
 from __future__ import annotations
 
 import threading
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -29,6 +30,12 @@ from .providers import (
 )
 
 Fetcher = Callable[[str, str, datetime, datetime], pd.DataFrame]
+
+#: Optional guard called before every network download in the current context.
+#: Callers that must not saturate the data providers (the MCP server) set it for the
+#: duration of a request; it raises ``DataError`` to refuse a download. Cache hits
+#: never reach it, and requests from the desktop UI run without a guard.
+fetch_guard: ContextVar[Callable[[str, str], None] | None] = ContextVar("backaxis_fetch_guard", default=None)
 
 
 def _ts(dt: datetime) -> int:
@@ -65,6 +72,9 @@ class MarketData:
     # ------------------------------------------------------------------ fetching
     def _fetch(self, symbol: str, timeframe: str, start: datetime, end: datetime, log: RunLog) -> tuple[pd.DataFrame, str]:
         source = detect_source(symbol)
+        guard = fetch_guard.get()
+        if guard is not None and source != "csv":
+            guard(symbol, timeframe)
         if source in self._fetchers:
             return self._fetchers[source](symbol, timeframe, start, end), source
         if source == "yfinance":
@@ -106,6 +116,11 @@ class MarketData:
                 if meta is None:
                     raise DataError(tr("Imported series {symbol} not found in cache; import the CSV again", symbol=symbol))
                 df = self.store.load_candles(symbol, timeframe, _ts(start_dt), _ts(end_dt))
+                if df.empty:
+                    raise DataError(
+                        tr("No data for {symbol} ({timeframe}) between {start} and {end}",
+                           symbol=symbol, timeframe=timeframe, start=f"{start_dt:%Y-%m-%d}", end=f"{end_dt:%Y-%m-%d}")
+                    )
                 log.info(tr("Loaded {n} candles for {symbol} from imported CSV", n=num(len(df)), symbol=symbol))
                 return df
 

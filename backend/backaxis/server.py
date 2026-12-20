@@ -1,8 +1,12 @@
 """Sidecar entry point: ``python -m backaxis --port 8765``.
 
-The desktop shell starts this process on a free localhost port and passes its own
+The desktop shell starts this process on a localhost port and passes its own
 PID with ``--parent-pid``; a watchdog thread terminates the engine if the shell
 disappears (crash, task kill), so no orphan processes are left behind.
+
+``--mcp`` starts the same executable as an MCP server over stdio instead of the
+HTTP engine (no window, no port), for MCP clients that launch their servers.
+The engine only ever listens on the loopback interface.
 """
 
 from __future__ import annotations
@@ -62,17 +66,26 @@ def _watch_parent(pid: int, interval: float = 2.0) -> None:
     threading.Thread(target=loop, name="parent-watchdog", daemon=True).start()
 
 
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
 def main(argv: list[str] | None = None) -> None:
     _ensure_streams()
     parser = argparse.ArgumentParser(prog="backaxis-engine", description="BackAxis quantitative engine")
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--host", default="127.0.0.1", help="Loopback address to listen on (127.0.0.1, localhost or ::1)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("BACKAXIS_PORT", "8765")))
     parser.add_argument("--data-dir", default=None, help="Directory for backaxis_cache.db")
     parser.add_argument("--parent-pid", type=int, default=0)
     parser.add_argument("--log-level", default="info")
+    parser.add_argument("--mcp", action="store_true", help="Serve the MCP tools over stdio instead of starting the HTTP engine")
     args = parser.parse_args(argv)
 
-    logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if args.host not in LOOPBACK:
+        parser.error(f"--host must be a loopback address ({', '.join(LOOPBACK)}); the engine is never exposed to the network")
+
+    # stdout carries the protocol in --mcp mode, so logs always go to stderr there.
+    logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        stream=sys.stderr if args.mcp else None)
 
     from .config import set_data_dir
 
@@ -81,11 +94,17 @@ def main(argv: list[str] | None = None) -> None:
     if args.parent_pid:
         _watch_parent(args.parent_pid)
 
+    if args.mcp:
+        from .mcp_server import run_stdio
+
+        run_stdio()
+        return
+
     import uvicorn
 
     from .api import create_app
 
-    app = create_app()
+    app = create_app(port=args.port)
     print(f"BACKAXIS_ENGINE_READY http://{args.host}:{args.port}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level, access_log=False, log_config=None)
 

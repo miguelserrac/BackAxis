@@ -1,11 +1,13 @@
 import type { Dictionary } from "./en";
 import { esPro } from "./es_pro";
+import { esMcp } from "./es_mcp";
 import { esWindows } from "./es_windows";
 
 /** Diccionario en español (castellano). Debe tener exactamente las mismas claves que `en`. */
 export const es: Dictionary = {
   ...esPro,
   ...esWindows,
+  ...esMcp,
   common: {
     backtest: "Backtest",
     buyHold: "Buy & Hold",
@@ -338,7 +340,7 @@ export const es: Dictionary = {
   console: {
     empty: "El registro de ejecución está vacío.",
     levels: { info: "info", warn: "aviso", error: "error", success: "ok" },
-    scopes: { backtest: "backtest", engine: "motor", compare: "comparar", optimize: "optimizar", data: "datos" },
+    scopes: { backtest: "backtest", engine: "motor", compare: "comparar", optimize: "optimizar", data: "datos", mcp: "mcp" },
     running: "Ejecutando {symbol} {tf} · {strategy}",
     engineOnline: "Motor en línea · v{v} · Python {py} · {db}",
     engineDown: "No se puede conectar con el motor",

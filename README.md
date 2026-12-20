@@ -46,6 +46,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 - **Strategy lab:** compare up to 12 strategies or assets side by side, and run multi-core **grid-search optimization** with an interactive Sharpe/return **heatmap**.
 - **Workspace that adapts to you:** resizable panels, chart full-screen, layout presets, Candles/Heikin-Ashi/Line/Area, Linear/Log/% scales, on-the-fly studies and oscillator panes, trade lines with SL/TP levels, configurable trade-log columns, density, currency/date/decimal formats, rebindable shortcuts, experiment snapshots with tags and notes, watchlists, HTML/PDF tearsheet export and full backup/restore.
 - **Multi-window, multi-monitor.** Open independent workspaces (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), each with its own ticker, strategy, results and view, so you can study `BTC/USDT` on one screen and optimize `SPY` on another. Pop out the chart, trade log, metrics, tearsheet, MAE/MFE, Monte Carlo, Compare, Optimize, Portfolio or Builder into their own windows, pin them *always on top* and dock them back with one click. Pop-outs follow their workspace live (runs, parameters, loading state), and clicking a trade in a popped-out trade log zooms the chart wherever it is. Language, theme, accent, density, formats, watchlists and cache changes sync across every window, and window positions are restored only onto monitors that are still connected.
+- **MCP Server.** An optional local [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets any MCP-compatible client list strategies, check cached data, run backtests, compare, optimize, and run walk-forward, Monte Carlo and portfolio tests with this engine. Loopback only, typed and validated tools, no code execution; results can appear live in the open workspace and its pop-outs.
 - **Native, light and self-updating.** A Tauri v2 (Rust) shell with a small memory footprint and signed in-app updates from GitHub Releases (stable or pre-release channel). The Python engine runs as a managed background sidecar that starts with the app and is always shut down with it.
 
 ## Modules
@@ -58,7 +59,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 | **Portfolio** | Multi-asset backtests with weighting schemes, rebalancing rules, correlation matrix and contribution analysis. |
 | **Strategy Builder** | Visual AND/OR rule editor for long/short entries and exits, JSON import/export, and Python strategy plugins from the user strategies folder. |
 | **Data & History** | SQLite cache management, an experiment journal (snapshots with tags and notes, side-by-side Δ comparison) and watchlists. |
-| **Settings** | Language (EN/ES), theme (light/dark/system), accent color, density, formats, workspace layouts, updates, professional profiles, shortcuts, backup/restore and defaults. |
+| **Settings** | Language (EN/ES), theme (light/dark/system), accent color, density, formats, workspace layouts, updates, professional profiles, shortcuts, backup/restore, defaults and the local MCP server. |
 
 <table>
   <tr>
@@ -85,6 +86,52 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 | <kbd>?</kbd> | Shortcuts (all main shortcuts can be reassigned) |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>7</kbd> | Switch module |
 
+## MCP Server
+
+BackAxis can act as a local **MCP server** so that any client that speaks the Model Context Protocol can use the engine. It is off by default.
+
+1. Open **Settings → MCP Server** and turn on **Local MCP server**. It takes effect immediately and only listens on `127.0.0.1`.
+2. Keep the **Port** (default `8765`): while the server is enabled the app always starts on that port, so clients never need reconfiguring. If you change it, restart BackAxis; the card shows the port actually in use.
+3. Copy a ready-made snippet from the card and add it to your client:
+   - **HTTP URL** (app open): `http://127.0.0.1:8765/mcp` (Streamable HTTP). For command-line clients that accept an HTTP URL:
+
+     ```bash
+     <client> mcp add --transport http backaxis http://127.0.0.1:8765/mcp
+     ```
+
+     JSON configuration:
+
+     ```json
+     { "mcpServers": { "backaxis": { "type": "http", "url": "http://127.0.0.1:8765/mcp" } } }
+     ```
+
+   - **stdio** (no window, works with the app closed): the same engine executable started with `--mcp`. The card shows the exact path of the installed `backaxis-engine.exe` and your data directory:
+
+     ```json
+     { "mcpServers": { "backaxis": { "command": "C:\\Users\\<you>\\AppData\\Local\\BackAxis\\engine\\backaxis-engine.exe", "args": ["--mcp", "--data-dir", "C:\\Users\\<you>\\AppData\\Local\\com.miguelserrac.backaxis"] } } }
+     ```
+
+4. Optional: **Require access token** adds `Authorization: Bearer <token>`; the snippets include it automatically. **Live UI sync** shows runs started by a client in the main window (or the last focused workspace) and every pop-out panel.
+
+To check the connection from a terminal (Node.js required):
+
+```bash
+npx -y @modelcontextprotocol/inspector --cli http://127.0.0.1:8765/mcp --transport http --method tools/list
+```
+
+| Tool | What it returns |
+| --- | --- |
+| `list_strategies` | Built-in, Builder and plugin strategies with parameter types, defaults and ranges; risk presets; timeframes. |
+| `list_cached_tickers` | Series stored in the SQLite cache (symbol, timeframe, bars, date range). |
+| `get_market_data_summary` | Loads a ticker (cache first, only missing candles are downloaded) and summarizes range, last price, volatility, drawdown and asset class. |
+| `run_backtest` | Full KPIs, IS/OOS metrics, validation warnings and a trade summary, with costs, direction, sizing, SL/TP/trailing and presets. |
+| `get_trade_log` | Paginated trades of a run, filterable by wins, losses, long or short. |
+| `compare_strategies` | Ranked table of strategies / parameter sets on one asset, or one strategy across assets (max 8 runs). |
+| `optimize_parameters` | Bounded grid search (max 400 combinations) ranked in-sample with out-of-sample checks and overfitting warnings. |
+| `run_walk_forward` · `run_monte_carlo` · `run_portfolio_backtest` | Walk-forward efficiency (max 10 folds), Monte Carlo risk of ruin (max 2000 paths) and multi-asset portfolios (max 10 assets). |
+
+Answers are compact JSON (no raw candle dumps). Downloads are budgeted so a client cannot flood Yahoo Finance or Binance, heavy jobs are limited to two at a time, and arguments are validated before anything runs.
+
 ## Architecture
 
 ```mermaid
@@ -101,7 +148,7 @@ flowchart LR
         I[i18n EN/ES<br/>accent theming]
     end
     subgraph Engine["Python engine sidecar (FastAPI + uvicorn)"]
-        A[REST API on 127.0.0.1]
+        A[REST API + MCP on 127.0.0.1]
         BT[Vectorized engine<br/>pandas · numpy]
         OPT[Grid search<br/>ProcessPoolExecutor]
         DATA[Data service]
@@ -118,7 +165,7 @@ flowchart LR
     DATA --> YF & CX
 ```
 
-- **`src-tauri/`**: the Rust shell. It picks a free localhost port, launches the engine with the per-user data directory and its own PID, exposes the engine URL (`get_backend_info`) and a native "Save as…" dialog to the UI, and kills the engine on exit. The engine also watches the parent PID, so it never outlives a crashed shell.
+- **`src-tauri/`**: the Rust shell. It picks a free localhost port (or the fixed MCP port from `mcp.json` while the MCP server is enabled), launches the engine with the per-user data directory and its own PID, exposes the engine URL (`get_backend_info`) and a native "Save as…" dialog to the UI, and kills the engine on exit. The engine also watches the parent PID, so it never outlives a crashed shell.
 - **Windows (`src-tauri/src/windows.rs`)**: `main` and `workspace-*` are full workspaces; `panel-*` are pop-outs of one panel. Every window talks to the same engine, so opening windows never starts another engine or another SQLite connection pool. Closing a pop-out docks it back; closing a workspace closes its pop-outs; closing the **last** workspace (or *Quit*) closes everything and stops the engine. Geometry and *always on top* are remembered per window type in `windows.json` and validated against the connected monitors before they are restored. In the UI, windows talk over a `BroadcastChannel` (full results, in-process) with Tauri events as a fallback that only carries references; a pop-out can then fetch the run from the engine's recent-runs cache (`GET /api/runs/{ref}`).
 - **`backend/`**: the quantitative engine. Indicators and signals are fully vectorized. The simulator iterates over *trades* rather than bars, resolving each trade window with numpy searches, and builds the equity curve with array operations. Grid searches ship the data to every worker once (pool initializer) and evaluate combinations across all cores.
 - **`frontend/`**: the workspace UI. Charts are imperatively managed (no React re-render on crosshair moves), long trade logs are virtualized with `@tanstack/react-virtual`, state lives in selector-based Zustand stores to avoid unnecessary renders, translations live in typed dictionaries (`frontend/src/i18n/en.ts`, `es.ts`; a missing Spanish key is a compile error), and accent colors are CSS variables derived at runtime (`frontend/src/lib/appearance.ts`). Animations use `motion` (Framer Motion).
@@ -142,10 +189,13 @@ BackAxis/
 │   │   ├── assets.py         asset-class detection and defaults
 │   │   ├── optimizer.py      parallel grid search
 │   │   ├── backtest.py       orchestration + JSON serialization
-│   │   ├── api.py            FastAPI app
+│   │   ├── api.py            FastAPI app (REST, /mcp, server-sent events)
+│   │   ├── mcp_service.py    validated, rate-limited MCP tools over the real engine
+│   │   ├── mcp_server.py     MCP transports: Streamable HTTP (/mcp) and stdio (--mcp)
 │   │   └── server.py         sidecar entry point (uvicorn, parent watchdog)
 │   ├── tests/                pytest suite (look-ahead bias, costs, stops, metrics, cache, API)
-│   └── build_sidecar.py      PyInstaller build → src-tauri/engine/
+│   ├── build_sidecar.py      PyInstaller build → src-tauri/engine/
+│   └── smoke_sidecar.py      MCP stdio smoke test of the built sidecar
 ├── frontend/                 React + Vite + TypeScript + Tailwind
 ├── src-tauri/                Tauri v2 configuration, Rust shell, icons
 ├── scripts/set-version.mjs   keeps every manifest on the same version

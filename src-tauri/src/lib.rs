@@ -5,6 +5,8 @@
 //! * start the Python quantitative engine as a background sidecar on a free
 //!   localhost port, pass it the per-user data directory and its own PID,
 //! * share that single engine with every window and expose native file dialogs,
+//! * keep the engine on a stable, user-configured port while its MCP server is
+//!   enabled (read from `mcp.json`), so external MCP clients keep working across restarts,
 //! * terminate the engine cleanly when the last workspace window closes or the app
 //!   exits (the engine also watches the parent PID, so it never outlives a crashed shell).
 
@@ -26,6 +28,8 @@ use windows::WindowRegistry;
 
 const ENGINE_NAME: &str = "backaxis-engine";
 const DEV_PORT: u16 = 8765;
+/// MCP server settings written by the engine next to its cache database.
+const MCP_SETTINGS_FILE: &str = "mcp.json";
 
 /// Update manifests published by the release workflow.
 const STABLE_ENDPOINT: &str = "https://github.com/miguelserrac/BackAxis/releases/latest/download/latest.json";
@@ -61,6 +65,18 @@ fn free_port(preferred: Option<u16>) -> u16 {
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
         .unwrap_or(DEV_PORT)
+}
+
+/// The port configured for the MCP server, when it is enabled. Clients are set up
+/// with a fixed URL, so the engine must not move to a random port between launches.
+fn mcp_preferred_port(data_dir: &Path) -> Option<u16> {
+    let raw = fs::read_to_string(data_dir.join(MCP_SETTINGS_FILE)).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    if !value.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    let port = value.get("port").and_then(|v| v.as_u64()).unwrap_or(u64::from(DEV_PORT));
+    u16::try_from(port).ok().filter(|p| *p >= 1024)
 }
 
 fn engine_executable(app: &AppHandle) -> Option<PathBuf> {
@@ -126,14 +142,18 @@ fn start_engine(app: &AppHandle) -> Engine {
         return Engine { url, port, log_path, child: Mutex::new(None) };
     }
 
-    let bundled = engine_executable(app).is_some();
-    let port = free_port(if bundled { None } else { Some(DEV_PORT) });
-    let url = format!("http://127.0.0.1:{port}");
     let data_dir = app
         .path()
         .app_local_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("BackAxis"));
     let _ = fs::create_dir_all(&data_dir);
+
+    // Stable port while the MCP server is enabled (falls back to a free port if it is taken;
+    // Settings then shows the port actually in use). Otherwise any free loopback port.
+    let bundled = engine_executable(app).is_some();
+    let preferred = mcp_preferred_port(&data_dir).or(if bundled { None } else { Some(DEV_PORT) });
+    let port = free_port(preferred);
+    let url = format!("http://127.0.0.1:{port}");
 
     let child = engine_command(app).and_then(|mut cmd| {
         cmd.arg("--port")

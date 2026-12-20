@@ -13,6 +13,7 @@
 import { useI18n, type Lang } from "../i18n";
 import { useApp, writeGlobalTheme, type ThemeMode, type View } from "../store/app";
 import { usePrefs } from "../store/prefs";
+import { useMcp } from "../store/mcp";
 import { useSync, type DataTopic } from "../store/sync";
 import { useWindows } from "../store/windows";
 import { isPanelKind } from "../components/windows/panels";
@@ -79,6 +80,7 @@ function initGlobalSync() {
       bump(topic);
       if (topic === "strategies") api.strategies().then(useApp.getState().setStrategies).catch(() => undefined);
       if (topic === "settings") api.settings().then(useApp.getState().setSettings).catch(() => undefined);
+      if (topic === "mcp") void useMcp.getState().load();
     }
   });
 }

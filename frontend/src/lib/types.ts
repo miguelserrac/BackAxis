@@ -537,3 +537,44 @@ export interface SymbolHit {
   exchange?: string;
   cached: boolean;
 }
+
+export type McpSyncTarget = "main" | "focused";
+
+/** State of the local MCP server, as reported by the engine. */
+export interface McpStatus {
+  available: boolean;
+  error: string | null;
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  configured_port: number;
+  port_matches: boolean;
+  url: string;
+  require_token: boolean;
+  token: string | null;
+  live_sync: boolean;
+  sync_target: McpSyncTarget;
+  ui_listeners: number;
+  activity: { calls?: number; errors?: number; last_tool?: string | null; last_at?: number | null; last_error?: string | null };
+  stdio: { command: string; args: string[]; env: Record<string, string> };
+  settings_path: string;
+}
+
+export interface McpSettingsPatch {
+  enabled?: boolean;
+  port?: number;
+  require_token?: boolean;
+  live_sync?: boolean;
+  sync_target?: McpSyncTarget;
+}
+
+/** Light notification sent by the engine when an MCP client finishes a backtest. */
+export interface McpRunEvent {
+  run_ref: string;
+  symbol: string;
+  timeframe: string;
+  strategy: string;
+  strategy_name: string;
+  total_return_pct: number | null;
+  total_trades: number | null;
+}

@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
+import logging
 import platform
-import threading
+import sys
 import time
-import uuid
-from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
+from starlette.routing import Route
 
 from . import __version__, chart_indicators, registry, user_strategies
 from .assets import profile
@@ -25,6 +27,8 @@ from .data import DataError, MarketData, Store
 from .data.providers import POPULAR_SYMBOLS, TIMEFRAMES, search_online
 from .i18n import set_language, tr
 from .logbook import RunLog
+from .mcp_settings import SETTINGS_FILE, McpSettingsStore, McpSettingsUpdate
+from .notify import EventHub
 from .optimizer import run_optimization
 from .portfolio import run_portfolio
 from .schemas import (
@@ -43,27 +47,19 @@ from .schemas import (
     WalkForwardRequest,
     WatchlistRequest,
 )
+from .runs import RUN_CACHE_SIZE, RunStore  # noqa: F401  (RUN_CACHE_SIZE re-exported)
 from .validation import monte_carlo, walk_forward
 
-#: Recent backtest results kept in memory so other windows (pop-out panels) can fetch
-#: a run by reference instead of receiving the full payload through the shell.
-RUN_CACHE_SIZE = 8
+logger = logging.getLogger("backaxis")
 
 ALLOWED_ORIGINS_REGEX = (
     r"^(tauri://localhost|https?://tauri\.localhost|https?://(localhost|127\.0\.0\.1)(:\d+)?)$"
 )
 
 
-def create_app(store: Store | None = None, market_data: MarketData | None = None) -> FastAPI:
-    app = FastAPI(title="BackAxis Engine", version=__version__, docs_url="/docs", redoc_url=None)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origin_regex=ALLOWED_ORIGINS_REGEX,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-    app.add_middleware(GZipMiddleware, minimum_size=2048)
-
+def create_app(store: Store | None = None, market_data: MarketData | None = None,
+               mcp_settings_path: str | Path | None = None, port: int | None = None) -> FastAPI:
+    """Builds the local API. ``port`` is the port the engine listens on (shown in the MCP settings)."""
     state: dict = {}
 
     def get_store() -> Store:
@@ -75,6 +71,52 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         if "md" not in state:
             state["md"] = market_data or MarketData(get_store())
         return state["md"]
+
+    # MCP settings live next to the cache database (the desktop shell reads the port from there).
+    settings_path = Path(mcp_settings_path) if mcp_settings_path else Path(get_store().path).parent / SETTINGS_FILE
+    mcp_settings = McpSettingsStore(settings_path)
+    hub = EventHub()
+    runs = RunStore()
+    mcp_state: dict = {"error": None}
+
+    try:
+        from .mcp_server import McpHttpGate, build_server, http_session_manager
+        from .mcp_service import McpService
+
+        service = McpService(get_md, get_store, runs, hub, live_sync=lambda: mcp_settings.get().live_sync)
+        mcp_server = build_server(service)
+        gate = McpHttpGate(mcp_settings)
+    except Exception as exc:  # the UI keeps working without the MCP SDK; Settings shows the reason
+        logger.warning("MCP server unavailable: %s", exc)
+        service = mcp_server = gate = None
+        mcp_state["error"] = f"{type(exc).__name__}: {exc}"
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if gate is None:
+            yield
+            return
+        # A session manager runs once; each server start (or test client) gets a fresh one.
+        session_manager = http_session_manager(mcp_server)
+        async with session_manager.run():
+            gate.attach(session_manager)
+            try:
+                yield
+            finally:
+                gate.attach(None)
+
+    app = FastAPI(title="BackAxis Engine", version=__version__, docs_url="/docs", redoc_url=None, lifespan=lifespan)
+    app.state.mcp_service = service
+    app.state.mcp_settings = mcp_settings
+    app.state.events = hub
+    app.state.runs = runs
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=ALLOWED_ORIGINS_REGEX,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.add_middleware(GZipMiddleware, minimum_size=2048)
 
     started = time.time()
 
@@ -145,24 +187,15 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         return results[:30]
 
     # ------------------------------------------------------------- backtests
-    runs: OrderedDict[str, dict] = OrderedDict()
-    runs_lock = threading.Lock()
-
     @app.post("/api/backtest")
     def backtest(req: BacktestRequest) -> dict:
         result = run_backtest(get_md(), req, get_store())
-        ref = uuid.uuid4().hex
-        result["run_ref"] = ref
-        with runs_lock:
-            runs[ref] = result
-            while len(runs) > RUN_CACHE_SIZE:
-                runs.popitem(last=False)
+        runs.add(result, source="ui")
         return result
 
     @app.get("/api/runs/{ref}")
     def get_run(ref: str) -> dict:
-        with runs_lock:
-            result = runs.get(ref)
+        result = runs.get(ref)
         if result is None:
             raise HTTPException(status_code=404, detail=tr("Run not found"))
         return result
@@ -347,6 +380,65 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     @app.post("/api/settings/reset")
     def reset_settings() -> dict:
         return get_store().reset_settings()
+
+    # ------------------------------------------------------------ MCP server
+    def mcp_status(request: Request) -> dict:
+        cfg = mcp_settings.get()
+        listen_port = port or request.url.port or cfg.port
+        url = f"http://127.0.0.1:{listen_port}/mcp"
+        if getattr(sys, "frozen", False):
+            command, args, env = sys.executable, ["--mcp"], {}
+        else:
+            backend_dir = str(Path(__file__).resolve().parent.parent)
+            command, args, env = sys.executable, ["-m", "backaxis", "--mcp"], {"PYTHONPATH": backend_dir}
+        args += ["--data-dir", str(Path(get_store().path).parent)]
+        activity = dict(service.activity) if service is not None else {}
+        return {
+            "available": gate is not None,
+            "error": mcp_state["error"],
+            "enabled": cfg.enabled,
+            "running": cfg.enabled and gate is not None and gate.ready,
+            "port": listen_port,
+            "configured_port": cfg.port,
+            "port_matches": listen_port == cfg.port,
+            "url": url,
+            "require_token": cfg.require_token,
+            "token": cfg.token if cfg.require_token else None,
+            "live_sync": cfg.live_sync,
+            "sync_target": cfg.sync_target,
+            "ui_listeners": hub.subscribers,
+            "activity": activity,
+            "stdio": {"command": command, "args": args, "env": env},
+            "settings_path": str(mcp_settings.path),
+        }
+
+    @app.get("/api/mcp/status")
+    def get_mcp_status(request: Request) -> dict:
+        return mcp_status(request)
+
+    @app.put("/api/mcp/settings")
+    def put_mcp_settings(patch: McpSettingsUpdate, request: Request) -> dict:
+        mcp_settings.update(patch)
+        status = mcp_status(request)
+        hub.publish("mcp_settings", {k: status[k] for k in ("enabled", "live_sync", "sync_target", "require_token")})
+        return status
+
+    @app.post("/api/mcp/token")
+    def regenerate_mcp_token(request: Request) -> dict:
+        mcp_settings.regenerate_token()
+        hub.publish("mcp_settings", {"token_changed": True})
+        return mcp_status(request)
+
+    @app.get("/api/events")
+    async def events() -> StreamingResponse:
+        return StreamingResponse(
+            hub.stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    if gate is not None:
+        app.router.routes.append(Route("/mcp", endpoint=gate, methods=["GET", "POST", "DELETE"]))
 
     # ---------------------------------------------------------------- backup
     @app.get("/api/backup")

@@ -3,6 +3,7 @@ import { Check, Download, ExternalLink, Info, Keyboard, LayoutTemplate, Pipette,
 import { motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { applyPreset } from "../components/layout/SidePanel";
+import { McpCard } from "../components/settings/McpCard";
 import { Button } from "../components/ui/Button";
 import { Label, NumberInput, Segmented, Select, Switch, TextInput } from "../components/ui/Field";
 import { Logo } from "../components/ui/Logo";
@@ -398,6 +399,10 @@ export function SettingsView() {
         </motion.div>
 
         <motion.div {...item(5)} className="lg:col-span-2">
+          <McpCard />
+        </motion.div>
+
+        <motion.div {...item(6)} className="lg:col-span-2">
           <Card title={<><Info className="h-4 w-4 text-ink-3" /> {t("settings.about")}</>}>
             <div className="flex items-center gap-4 p-4">
               <Logo size={40} />

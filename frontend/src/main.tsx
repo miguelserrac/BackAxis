@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { initLiveSync } from "./lib/liveSync";
 import { initWindowSync } from "./lib/windowSync";
 import "./styles.css";
 
@@ -12,6 +13,8 @@ window.addEventListener("contextmenu", (e) => {
 
 // Cross-window sync (preferences, shared data, pop-out panels) starts before the first render.
 initWindowSync();
+// Runs started by MCP clients appear in the designated workspace window (and its pop-outs).
+initLiveSync();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

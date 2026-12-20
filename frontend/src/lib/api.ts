@@ -7,6 +7,8 @@ import type {
   BuilderSpec,
   CustomStrategy,
   IndicatorsResult,
+  McpSettingsPatch,
+  McpStatus,
   MonteCarloResult,
   PortfolioRequest,
   PortfolioResult,
@@ -159,4 +161,10 @@ export const api = {
   updateSettings: (values: Partial<Settings>) =>
     notifying(request<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(values) }), "settings"),
   resetSettings: () => notifying(post<Settings>("/api/settings/reset", {}), "settings"),
+  mcpStatus: () => request<McpStatus>("/api/mcp/status", { timeoutMs: 5000 }),
+  updateMcp: (patch: McpSettingsPatch) =>
+    notifying(request<McpStatus>("/api/mcp/settings", { method: "PUT", body: JSON.stringify(patch) }), "mcp"),
+  regenerateMcpToken: () => notifying(post<McpStatus>("/api/mcp/token", {}), "mcp"),
+  /** Server-sent events of the engine (MCP runs, settings and activity). */
+  eventsUrl: async () => (await base()) + "/api/events",
 };

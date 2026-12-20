@@ -1,4 +1,5 @@
 import { enPro } from "./en_pro";
+import { enMcp } from "./en_mcp";
 import { enWindows } from "./en_windows";
 
 /** English dictionary: the source of truth for every translation key. */
@@ -335,7 +336,7 @@ const enBase = {
   console: {
     empty: "Execution log is empty.",
     levels: { info: "info", warn: "warn", error: "error", success: "ok" },
-    scopes: { backtest: "backtest", engine: "engine", compare: "compare", optimize: "optimize", data: "data" } as Record<string, string>,
+    scopes: { backtest: "backtest", engine: "engine", compare: "compare", optimize: "optimize", data: "data", mcp: "mcp" } as Record<string, string>,
     running: "Running {symbol} {tf} · {strategy}",
     engineOnline: "Engine online · v{v} · Python {py} · {db}",
     engineDown: "Engine not reachable",
@@ -564,9 +565,10 @@ const enBase = {
   },
 };
 
-export const en = { ...enBase, ...enPro, ...enWindows };
+export const en = { ...enBase, ...enPro, ...enWindows, ...enMcp };
 
 type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 export type Dictionary = Widen<typeof en>;
 export type DictionaryPro = Widen<typeof enPro>;
 export type DictionaryWindows = Widen<typeof enWindows>;
+export type DictionaryMcp = Widen<typeof enMcp>;
