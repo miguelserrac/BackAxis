@@ -1,0 +1,25 @@
+{
+  "name": "backaxis",
+  "private": true,
+  "version": "0.1.0",
+  "description": "BackAxis: visual backtesting and quantitative analysis desktop suite",
+  "author": "Miguel Serra Cortés <miseco.usa@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/miguelserrac/BackAxis.git"
+  },
+  "scripts": {
+    "postinstall": "npm --prefix frontend install",
+    "dev": "tauri dev",
+    "dev:web": "npm --prefix frontend run dev",
+    "engine": "cd backend && python -m backaxis --port 8765",
+    "build:engine": "python backend/build_sidecar.py",
+    "build": "tauri build",
+    "test": "cd backend && python -m pytest",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

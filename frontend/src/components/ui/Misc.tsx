@@ -1,0 +1,106 @@
+import clsx from "clsx";
+import type { ReactNode } from "react";
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={clsx("skeleton", className)} />;
+}
+
+export function Section({
+  title,
+  icon,
+  action,
+  children,
+  className,
+}: {
+  title: string;
+  icon?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={clsx("border-b border-line px-3.5 py-3 last:border-b-0", className)}>
+      <header className="mb-2.5 flex items-center justify-between">
+        <h3 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">
+          {icon}
+          {title}
+        </h3>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "pos" | "neg" | "accent" | "warn" }) {
+  const map = {
+    neutral: "bg-surface-3 text-ink-2",
+    pos: "bg-pos-soft text-pos",
+    neg: "bg-neg-soft text-neg",
+    accent: "bg-accent-soft text-accent",
+    warn: "bg-warn-soft text-warn",
+  };
+  return <span className={clsx("inline-flex items-center rounded px-1.5 py-px text-[10.5px] font-medium", map[tone])}>{children}</span>;
+}
+
+export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: string; body?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
+      <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-surface-2 text-ink-3">{icon}</div>
+      <div className="text-[13px] font-semibold text-ink">{title}</div>
+      {body && <div className="max-w-sm text-xs text-ink-3">{body}</div>}
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  );
+}
+
+export function Tabs<T extends string>({
+  value,
+  onChange,
+  tabs,
+  right,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  tabs: { value: T; label: string; icon?: ReactNode; count?: number }[];
+  right?: ReactNode;
+}) {
+  return (
+    <div className="flex h-9 shrink-0 items-stretch border-b border-line px-1.5">
+      {tabs.map((t) => (
+        <button
+          key={t.value}
+          onClick={() => onChange(t.value)}
+          className={clsx(
+            "relative flex items-center gap-1.5 px-3 text-xs font-medium transition-colors",
+            value === t.value ? "text-ink" : "text-ink-3 hover:text-ink-2",
+          )}
+        >
+          {t.icon}
+          {t.label}
+          {t.count !== undefined && (
+            <span className={clsx("num rounded px-1 text-[10px]", value === t.value ? "bg-accent-soft text-accent" : "bg-surface-3 text-ink-3")}>
+              {t.count}
+            </span>
+          )}
+          {value === t.value && <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent" />}
+        </button>
+      ))}
+      <div className="ml-auto flex items-center gap-1">{right}</div>
+    </div>
+  );
+}
+
+export function Card({ title, actions, children, className, bodyClass }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string }) {
+  return (
+    <div className={clsx("panel flex min-h-0 flex-col overflow-hidden", className)}>
+      {(title || actions) && (
+        <div className="flex h-10 shrink-0 items-center justify-between border-b border-line px-3.5">
+          <div className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-ink">{title}</div>
+          <div className="flex items-center gap-1">{actions}</div>
+        </div>
+      )}
+      <div className={clsx("min-h-0 flex-1", bodyClass)}>{children}</div>
+    </div>
+  );
+}

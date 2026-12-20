@@ -1,0 +1,208 @@
+//! BackAxis desktop shell.
+//!
+//! Responsibilities of the native layer:
+//! * own the application window and its lifecycle,
+//! * start the Python quantitative engine as a background sidecar on a free
+//!   localhost port, pass it the per-user data directory and its own PID,
+//! * expose the engine URL and native file dialogs to the UI,
+//! * terminate the engine cleanly when the app exits (the engine also watches the
+//!   parent PID, so it never outlives a crashed shell).
+
+use std::fs::{self, File, OpenOptions};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+
+use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri_plugin_dialog::DialogExt;
+
+const ENGINE_NAME: &str = "backaxis-engine";
+const DEV_PORT: u16 = 8765;
+
+struct Engine {
+    url: String,
+    log_path: PathBuf,
+    child: Mutex<Option<Child>>,
+}
+
+impl Engine {
+    fn stop(&self) {
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+fn free_port(preferred: Option<u16>) -> u16 {
+    if let Some(p) = preferred {
+        if TcpListener::bind(("127.0.0.1", p)).is_ok() {
+            return p;
+        }
+    }
+    TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .unwrap_or(DEV_PORT)
+}
+
+fn engine_executable(app: &AppHandle) -> Option<PathBuf> {
+    let file = if cfg!(windows) {
+        format!("{ENGINE_NAME}.exe")
+    } else {
+        ENGINE_NAME.to_string()
+    };
+    let dir = app.path().resource_dir().ok()?.join("engine");
+    let exe = dir.join(file);
+    exe.is_file().then_some(exe)
+}
+
+fn log_file(path: &Path) -> Option<File> {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    OpenOptions::new().create(true).write(true).truncate(true).open(path).ok()
+}
+
+#[cfg(windows)]
+fn hide_console(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_cmd: &mut Command) {}
+
+/// Build the command that launches the engine: the bundled PyInstaller build in
+/// production, or `python -m backaxis` from the source tree during development.
+fn engine_command(app: &AppHandle) -> Option<Command> {
+    if let Some(exe) = engine_executable(app) {
+        let mut cmd = Command::new(&exe);
+        if let Some(dir) = exe.parent() {
+            cmd.current_dir(dir);
+        }
+        return Some(cmd);
+    }
+    let backend = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("backend");
+    if !backend.join("backaxis").is_dir() {
+        return None;
+    }
+    let python = std::env::var("BACKAXIS_PYTHON").unwrap_or_else(|_| {
+        if cfg!(windows) { "python".into() } else { "python3".into() }
+    });
+    let mut cmd = Command::new(python);
+    cmd.arg("-m").arg("backaxis").current_dir(backend);
+    Some(cmd)
+}
+
+fn start_engine(app: &AppHandle) -> Engine {
+    let log_dir = app
+        .path()
+        .app_log_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("BackAxis"));
+    let log_path = log_dir.join("engine.log");
+
+    // An externally managed engine (e.g. `python -m backaxis` in a terminal).
+    if let Ok(url) = std::env::var("BACKAXIS_BACKEND_URL") {
+        return Engine { url, log_path, child: Mutex::new(None) };
+    }
+
+    let bundled = engine_executable(app).is_some();
+    let port = free_port(if bundled { None } else { Some(DEV_PORT) });
+    let url = format!("http://127.0.0.1:{port}");
+    let data_dir = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("BackAxis"));
+    let _ = fs::create_dir_all(&data_dir);
+
+    let child = engine_command(app).and_then(|mut cmd| {
+        cmd.arg("--port")
+            .arg(port.to_string())
+            .arg("--data-dir")
+            .arg(&data_dir)
+            .arg("--parent-pid")
+            .arg(std::process::id().to_string())
+            .stdin(Stdio::null());
+        match log_file(&log_path) {
+            Some(f) => {
+                let err = f.try_clone().map(Stdio::from).unwrap_or_else(|_| Stdio::null());
+                cmd.stdout(Stdio::from(f)).stderr(err);
+            }
+            None => {
+                cmd.stdout(Stdio::null()).stderr(Stdio::null());
+            }
+        }
+        hide_console(&mut cmd);
+        match cmd.spawn() {
+            Ok(child) => Some(child),
+            Err(err) => {
+                eprintln!("BackAxis: failed to start engine: {err}");
+                None
+            }
+        }
+    });
+
+    Engine { url, log_path, child: Mutex::new(child) }
+}
+
+#[tauri::command]
+fn backend_url(engine: State<'_, Engine>) -> String {
+    engine.url.clone()
+}
+
+#[tauri::command]
+fn engine_log_path(engine: State<'_, Engine>) -> String {
+    engine.log_path.display().to_string()
+}
+
+/// Native "Save as…" dialog followed by a UTF-8 write. Returns the chosen path.
+#[tauri::command]
+async fn save_text_file(app: AppHandle, default_name: String, contents: String) -> Result<Option<String>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Export")
+        .set_file_name(&default_name)
+        .add_filter("CSV", &["csv"])
+        .blocking_save_file();
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path = file_path.into_path().map_err(|e| e.to_string())?;
+    fs::write(&path, contents).map_err(|e| e.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let engine = start_engine(app.handle());
+            app.manage(engine);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![backend_url, engine_log_path, save_text_file])
+        .build(tauri::generate_context!())
+        .expect("error while building BackAxis");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(engine) = handle.try_state::<Engine>() {
+                engine.stop();
+            }
+        }
+    });
+}

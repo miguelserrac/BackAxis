@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "backaxis-engine"
+version = "0.1.0"
+description = "BackAxis quantitative engine: market data, vectorized backtesting, metrics and local API."
+readme = "../README.md"
+license = { text = "MIT" }
+authors = [{ name = "Miguel Serra Cortés", email = "miseco.usa@gmail.com" }]
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "pandas>=2.1",
+  "numpy>=1.26",
+  "yfinance>=0.2.40",
+  "ccxt>=4.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27", "pyinstaller>=6.5"]
+
+[project.urls]
+Homepage = "https://github.com/miguelserrac/BackAxis"
+
+[tool.setuptools]
+packages = ["backaxis", "backaxis.data"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

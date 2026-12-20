@@ -1,0 +1,195 @@
+import clsx from "clsx";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+
+export function Label({ children, hint, htmlFor }: { children: ReactNode; hint?: ReactNode; htmlFor?: string }) {
+  return (
+    <label htmlFor={htmlFor} className="mb-1 flex items-center justify-between text-[11px] font-medium text-ink-2">
+      <span>{children}</span>
+      {hint && <span className="font-normal text-ink-3">{hint}</span>}
+    </label>
+  );
+}
+
+const inputBase =
+  "focus-ring w-full rounded-md border border-line bg-surface-solid text-ink outline-none transition-[border-color,box-shadow] hover:border-line-strong";
+
+interface NumberInputProps {
+  value: number;
+  onChange: (v: number) => void;
+  min?: number | null;
+  max?: number | null;
+  step?: number | null;
+  suffix?: string;
+  prefix?: string;
+  className?: string;
+  disabled?: boolean;
+  id?: string;
+  integer?: boolean;
+}
+
+/** Numeric input that commits on blur/Enter and supports arrow-key stepping. */
+export function NumberInput({ value, onChange, min, max, step, suffix, prefix, className, disabled, id, integer }: NumberInputProps) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+
+  const commit = (raw: string) => {
+    let v = Number(raw.replace(",", "."));
+    if (!Number.isFinite(v)) {
+      setDraft(String(value));
+      return;
+    }
+    if (integer) v = Math.round(v);
+    if (min !== null && min !== undefined) v = Math.max(min, v);
+    if (max !== null && max !== undefined) v = Math.min(max, v);
+    setDraft(String(v));
+    if (v !== value) onChange(v);
+  };
+
+  return (
+    <div className={clsx("relative flex items-center", className)}>
+      {prefix && <span className="pointer-events-none absolute left-2 text-xs text-ink-3">{prefix}</span>}
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        disabled={disabled}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit((e.target as HTMLInputElement).value);
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            const s = (step ?? 1) * (e.shiftKey ? 10 : 1);
+            const next = Number(draft) + (e.key === "ArrowUp" ? s : -s);
+            commit(String(Math.round(next * 1e6) / 1e6));
+          }
+        }}
+        className={clsx(inputBase, "num h-7 text-right text-xs disabled:opacity-50", prefix ? "pl-5" : "pl-2", suffix ? "pr-7" : "pr-2")}
+      />
+      {suffix && <span className="pointer-events-none absolute right-2 text-[11px] text-ink-3">{suffix}</span>}
+    </div>
+  );
+}
+
+export function Select<T extends string>({
+  value,
+  onChange,
+  options,
+  className,
+  id,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+  className?: string;
+  id?: string;
+}) {
+  return (
+    <div className={clsx("relative", className)}>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value as T)}
+        className={clsx(inputBase, "h-7 appearance-none pr-7 pl-2 text-xs")}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+    </div>
+  );
+}
+
+export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={clsx(inputBase, "h-7 px-2 text-xs", props.className)} />;
+}
+
+export function Slider({
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (v: number) => void;
+}) {
+  const fill = ((value - min) / (max - min || 1)) * 100;
+  return (
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      style={{ ["--fill" as string]: `${fill}%` }}
+      className="w-full cursor-pointer"
+    />
+  );
+}
+
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={clsx(
+        "focus-ring relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors",
+        checked ? "border-accent bg-accent" : "border-line-strong bg-surface-3",
+      )}
+    >
+      <span
+        className={clsx(
+          "inline-block h-3 w-3 rounded-full bg-white shadow transition-transform",
+          checked ? "translate-x-3" : "translate-x-0.5",
+        )}
+      />
+    </button>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  size = "md",
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: ReactNode; title?: string }[];
+  size?: "sm" | "md";
+}) {
+  return (
+    <div className="inline-flex rounded-md border border-line bg-surface-2 p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          title={o.title}
+          onClick={() => onChange(o.value)}
+          className={clsx(
+            "rounded-[5px] font-medium transition-all",
+            size === "sm" ? "h-6 px-2 text-[11px]" : "h-[26px] px-2.5 text-xs",
+            value === o.value
+              ? "bg-surface-solid text-ink shadow-[0_1px_2px_rgba(16,24,40,.12)] ring-1 ring-line"
+              : "text-ink-3 hover:text-ink",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
