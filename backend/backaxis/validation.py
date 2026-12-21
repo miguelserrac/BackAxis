@@ -8,6 +8,7 @@ import time
 import numpy as np
 import pandas as pd
 
+from . import jobs
 from .backtest import prepare, run_backtest, run_core
 from .data import MarketData
 from .data.cache import to_unix
@@ -51,11 +52,15 @@ def walk_forward(md: MarketData, req: WalkForwardRequest, store=None, max_worker
     if not bounds:
         raise ValueError(tr("Not enough data for {n} walk-forward folds", n=req.folds))
 
+    job = jobs.current()
+    if job is not None:
+        job.set_total(len(bounds) * (len(combos) + 1))
     t0 = time.perf_counter()
     folds = []
     oos_returns: list[pd.Series] = []
     is_ann, oos_ann = [], []
     for k, (tr_s, te_s, te_e) in enumerate(bounds, start=1):
+        jobs.checkpoint()
         train = df.iloc[tr_s:te_s]
         # In-sample: optimize using only data available up to the end of the train window.
         results, mode = run_grid(train, strategy, desc, cfg, combos, prep.ctx, prep.ppy, None, max_workers, log)
@@ -69,6 +74,7 @@ def walk_forward(md: MarketData, req: WalkForwardRequest, store=None, max_worker
         # window (indicators warm up on past data only) and keep the test-window returns.
         hist = df.iloc[:te_e]
         _, sim, _ = run_core(hist, strategy, params, cfg, prep.ctx, prep.ppy)
+        jobs.progress(1, f"fold {k}/{len(bounds)}")
         seg = sim.equity.iloc[te_s - 1 : te_e]
         r = seg.pct_change().iloc[1:]
         oos_returns.append(r)
@@ -129,10 +135,32 @@ def _max_dd(paths: np.ndarray) -> np.ndarray:
     return (paths / peak - 1.0).min(axis=1)
 
 
+#: Monte Carlo paths generated between cancellation checks.
+MC_BATCH = 100
+
+
+def _batched(iterations: int, make) -> np.ndarray:
+    """Generates ``iterations`` rows in batches, checking for cancellation between them."""
+    parts = []
+    done = 0
+    while done < iterations:
+        jobs.checkpoint()
+        size = min(MC_BATCH, iterations - done)
+        parts.append(make(size))
+        done += size
+        jobs.progress(size)
+    return np.concatenate(parts, axis=0)
+
+
 def monte_carlo(md: MarketData, req: MonteCarloRequest, store=None) -> dict:
     log = RunLog()
     t0 = time.perf_counter()
+    job = jobs.current()
+    if job is not None:
+        job.set_total(req.iterations + 1)
     res = run_backtest(md, req.base, store)
+    jobs.progress(1)
+    jobs.checkpoint()
     rng = np.random.default_rng(req.seed)
     trades = res["trades"]
     init = req.base.initial_capital
@@ -144,9 +172,12 @@ def monte_carlo(md: MarketData, req: MonteCarloRequest, store=None) -> dict:
             raise ValueError(tr("Not enough data for Monte Carlo"))
         block = 5  # stationary-ish block bootstrap keeps short-term autocorrelation
         n_blocks = math.ceil(len(r) / block)
-        starts = rng.integers(0, len(r) - block + 1, size=(req.iterations, n_blocks))
-        idx = (starts[:, :, None] + np.arange(block)[None, None, :]).reshape(req.iterations, -1)[:, : len(r)]
-        sample = r[idx]
+        def blocks(size: int) -> np.ndarray:
+            starts = rng.integers(0, len(r) - block + 1, size=(size, n_blocks))
+            idx = (starts[:, :, None] + np.arange(block)[None, None, :]).reshape(size, -1)[:, : len(r)]
+            return r[idx]
+
+        sample = _batched(req.iterations, blocks)
         unit = "bars"
     else:
         # Per-trade return on account equity at entry, so resampled paths compound correctly.
@@ -156,9 +187,9 @@ def monte_carlo(md: MarketData, req: MonteCarloRequest, store=None) -> dict:
         eq_entry = np.array([t.get("equity_at_entry") or init for t in trades], dtype=float)
         frac = pnl / np.maximum(eq_entry, 1e-9)
         if req.method == "trades_shuffle":
-            sample = np.array([rng.permutation(frac) for _ in range(req.iterations)])
+            sample = _batched(req.iterations, lambda size: np.array([rng.permutation(frac) for _ in range(size)]))
         else:
-            sample = frac[rng.integers(0, len(frac), size=(req.iterations, len(frac)))]
+            sample = _batched(req.iterations, lambda size: frac[rng.integers(0, len(frac), size=(size, len(frac)))])
         unit = "trades"
     sample = np.clip(sample, -0.999, None)
     paths = init * np.cumprod(1.0 + sample, axis=1)

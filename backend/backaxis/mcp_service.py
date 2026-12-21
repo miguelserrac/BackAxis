@@ -33,6 +33,7 @@ from .assets import periods_per_year, profile
 from .backtest import run_backtest, run_compare
 from .data import DataError, MarketData, Store
 from .data.providers import TIMEFRAMES, normalize_symbol
+from .data.quality import compact_summary, inspect_series
 from .data.service import fetch_guard
 from .logbook import RunLog
 from .notify import EventHub
@@ -443,6 +444,8 @@ class McpService:
             "bars_per_year": ppy,
             "asset": {k: v for k, v in prof.to_dict().items() if k in ("asset_class", "currency", "trading_days", "benchmark",
                                                                    "commission_taker", "spread", "slippage")},
+            "data_quality": compact_summary(inspect_series(df, timeframe, prof.asset_class)),
+            "offline": bool(log.flags.get("offline")),
             "warnings": [e["msg"] for e in log.entries if e["level"] == "warn"],
         }
         return compact(out)

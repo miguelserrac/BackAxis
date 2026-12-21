@@ -88,6 +88,11 @@ class BacktestRequest(BaseModel):
     max_consecutive_losses: int | None = Field(None, ge=1, le=100)
     loss_pause_bars: int = Field(10, ge=1, le=10_000)
 
+    # data & execution assumptions
+    intrabar_policy: Literal["conservative", "optimistic", "sub_timeframe"] = "conservative"
+    price_adjustment: Literal["total_return", "price_return"] = "total_return"
+    session_timezone: Literal["utc", "exchange"] = "utc"  # clock of the weekday / hour filters
+
     # analytics & validation
     annualization: Literal["auto", "observed"] = "auto"
     oos_mode: Literal["none", "ratio", "date"] = "none"
@@ -136,6 +141,7 @@ class BacktestRequest(BaseModel):
             stop_loss=_pct(self.stop_loss_pct),
             stop_atr=self.stop_atr or None,
             take_profit=_pct(self.take_profit_pct),
+            intrabar_policy=self.intrabar_policy,
             trailing_stop=_pct(self.trailing_stop_pct),
             trailing_atr=self.trailing_atr or None,
             breakeven_trigger=_pct(self.breakeven_trigger_pct),
@@ -224,6 +230,25 @@ class PortfolioRequest(BaseModel):
     commission_pct: float = Field(0.1, ge=0, le=10)
     slippage_pct: float = Field(0.05, ge=0, le=10)
     benchmark: str | None = "SPY"
+    # Currency normalization: prices are converted to the base currency with historical FX.
+    base_currency: str = Field("auto", pattern=r"^(auto|[A-Za-z]{3,5})$")
+    currencies: dict[str, str] | None = None  # manual native currency per symbol (overrides detection)
+    price_adjustment: Literal["total_return", "price_return"] = "total_return"
+
+    @field_validator("currencies")
+    @classmethod
+    def _currencies(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        if not v:
+            return None
+        out = {}
+        for sym, cur in v.items():
+            c = str(cur).strip().upper()
+            if not c:
+                continue
+            if not (3 <= len(c) <= 5 and c.isalpha()):
+                raise ValueError(f"Invalid currency code '{cur}'")
+            out[str(sym).strip().upper()] = c
+        return out or None
 
 
 class IndicatorItem(BaseModel):

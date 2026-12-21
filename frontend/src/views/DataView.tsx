@@ -1,5 +1,6 @@
-import { Archive, Database, ExternalLink, HardDrive, ListChecks, RefreshCw, Trash2 } from "lucide-react";
+import { Archive, CloudOff, Database, ExternalLink, HardDrive, ListChecks, RefreshCw, ScanSearch, Trash2 } from "lucide-react";
 import { Journal } from "../components/data/Journal";
+import { QualityInspector } from "../components/data/QualityInspector";
 import { Watchlists } from "../components/data/Watchlists";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
@@ -15,7 +16,8 @@ import { useDataVersion } from "../store/sync";
 export function DataView() {
   const { t } = useT();
   const [tab, setTab] = useState<"cache" | "saved" | "watchlists">("cache");
-  const [cache, setCache] = useState<{ series: CachedSeries[]; db_size_bytes: number; db_path: string } | null>(null);
+  const [cache, setCache] = useState<{ series: CachedSeries[]; db_size_bytes: number; db_path: string; schema_version?: number; offline?: boolean } | null>(null);
+  const [inspect, setInspect] = useState<CachedSeries | null>(null);
   const [saved, setSaved] = useState<SavedBacktest[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const engine = useApp((s) => s.engine);
@@ -39,11 +41,12 @@ export function DataView() {
   }, [engine, load, cacheVersion, snapVersion]);
 
   const refresh = async (s: CachedSeries) => {
-    setBusy(`${s.symbol}|${s.timeframe}`);
+    setBusy(`${s.key ?? s.symbol}|${s.timeframe}`);
     try {
-      const r = await api.refreshSeries(s.symbol, s.timeframe);
+      const r = await api.refreshSeries(s.key ?? s.symbol, s.timeframe);
       const tr = i18n();
-      toast({ kind: "success", title: tr.t("data.updated", { symbol: s.symbol, tf: s.timeframe }), body: tr.t("data.updatedBody", { n: r.rows.toLocaleString(tr.locale) }) });
+      if (r.offline) toast({ kind: "info", title: tr.t("robust.offline.badge"), body: tr.t("robust.offline.hint") });
+      else toast({ kind: "success", title: tr.t("data.updated", { symbol: s.symbol, tf: s.timeframe }), body: tr.t("data.updatedBody", { n: r.rows.toLocaleString(tr.locale) }) });
       await load();
     } catch (e) {
       toast({ kind: "error", title: i18n().t("data.updateFailed"), body: (e as Error).message });
@@ -53,7 +56,7 @@ export function DataView() {
   };
 
   const remove = async (s: CachedSeries) => {
-    await api.deleteSeries(s.symbol, s.timeframe);
+    await api.deleteSeries(s.key ?? s.symbol, s.timeframe);
     toast({ kind: "info", title: i18n().t("data.removed", { symbol: s.symbol, tf: s.timeframe }) });
     load();
   };
@@ -67,7 +70,13 @@ export function DataView() {
 
   const openSeries = (s: CachedSeries) => {
     const st = useApp.getState();
-    st.setConfig({ symbol: s.symbol, timeframe: s.timeframe, start: fmt.isoDay(s.first_ts), end: fmt.isoDay(s.last_ts) });
+    st.setConfig({
+      symbol: s.symbol,
+      timeframe: s.timeframe,
+      start: fmt.isoDay(s.first_ts),
+      end: fmt.isoDay(s.last_ts),
+      ...(s.adjustment ? { priceAdjustment: s.adjustment } : {}),
+    });
     st.setView("backtest");
   };
 
@@ -139,11 +148,20 @@ export function DataView() {
                 </thead>
                 <tbody className="divide-y divide-line/70">
                   {cache.series.map((s, ri) => {
-                    const key = `${s.symbol}|${s.timeframe}`;
+                    const key = `${s.key ?? s.symbol}|${s.timeframe}`;
                     const intraday = s.timeframe !== "1d" && s.timeframe !== "1wk";
                     return (
                       <tr key={key} className="row-in hover:bg-surface-2" style={{ animationDelay: `${Math.min(ri, 20) * 25}ms` }}>
-                        <td className="num px-3 py-1.5 font-semibold text-ink">{s.symbol}</td>
+                        <td className="num px-3 py-1.5 font-semibold text-ink">
+                          <span className="flex items-center gap-1.5">
+                            {s.symbol}
+                            {s.adjustment === "price_return" && (
+                              <span title={t("robust.adjustment.modes.price_return")}>
+                                <Badge>{t("robust.adjustment.short.price_return")}</Badge>
+                              </span>
+                            )}
+                          </span>
+                        </td>
                         <td className="num px-3 py-1.5 text-ink-2">{s.timeframe}</td>
                         <td className="px-3 py-1.5">
                           <Badge>{s.source}</Badge>
@@ -155,6 +173,9 @@ export function DataView() {
                         <td className="px-3 py-1.5 text-ink-3">{fmt.ago(s.updated_at)}</td>
                         <td className="px-3 py-1.5">
                           <div className="flex justify-end gap-0.5">
+                            <IconButton label={t("robust.quality.inspectTitle")} onClick={() => setInspect(s)}>
+                              <ScanSearch className="h-3.5 w-3.5" />
+                            </IconButton>
                             <IconButton label={t("data.open")} onClick={() => openSeries(s)}>
                               <ExternalLink className="h-3.5 w-3.5" />
                             </IconButton>
@@ -179,11 +200,20 @@ export function DataView() {
           )}
         </div>
         {cache && (
-          <div className="num truncate border-t border-line px-3.5 py-1.5 text-[10.5px] text-ink-3" title={cache.db_path}>
-            {cache.db_path}
+          <div className="flex items-center gap-3 border-t border-line px-3.5 py-1.5 text-[10.5px] text-ink-3">
+            <span className="num min-w-0 flex-1 truncate" title={cache.db_path}>
+              {cache.db_path}
+            </span>
+            {cache.offline && (
+              <span className="flex shrink-0 items-center gap-1 text-ink-2" title={t("robust.offline.hint")}>
+                <CloudOff className="h-3 w-3" /> {t("robust.offline.badge")}
+              </span>
+            )}
+            {cache.schema_version !== undefined && <span className="num shrink-0">{t("robust.diagnostics.schema", { v: cache.schema_version })}</span>}
           </div>
         )}
       </Card>
+      <QualityInspector series={inspect} onClose={() => setInspect(null)} />
     </div>
   );
 }

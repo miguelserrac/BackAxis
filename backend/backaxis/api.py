@@ -4,27 +4,31 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import logging
 import platform
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from starlette.routing import Route
 
-from . import __version__, chart_indicators, registry, user_strategies
-from .assets import profile
+from . import __version__, chart_indicators, diagnostics, jobs, registry, user_strategies
+from .assets import classify, profile
 from .backtest import run_backtest, run_compare
 from .builder import BuilderSpec, catalog, compile_spec
 from .data import DataError, MarketData, Store
+from .data.cache import split_key
 from .data.providers import POPULAR_SYMBOLS, TIMEFRAMES, search_online
+from .data.quality import BAD_TICK_SIGMA, inspect_series
+from .data.retry import NETWORK
 from .i18n import set_language, tr
 from .logbook import RunLog
 from .mcp_settings import SETTINGS_FILE, McpSettingsStore, McpSettingsUpdate
@@ -52,15 +56,25 @@ from .validation import monte_carlo, walk_forward
 
 logger = logging.getLogger("backaxis")
 
+def json_safe(text: str) -> dict:
+    return json.loads(text)
+
+
 ALLOWED_ORIGINS_REGEX = (
     r"^(tauri://localhost|https?://tauri\.localhost|https?://(localhost|127\.0\.0\.1)(:\d+)?)$"
 )
 
 
+JobId = Query(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 def create_app(store: Store | None = None, market_data: MarketData | None = None,
-               mcp_settings_path: str | Path | None = None, port: int | None = None) -> FastAPI:
-    """Builds the local API. ``port`` is the port the engine listens on (shown in the MCP settings)."""
+               mcp_settings_path: str | Path | None = None, port: int | None = None,
+               log_dir: str | Path | None = None) -> FastAPI:
+    """Builds the local API. ``port`` is the port the engine listens on (shown in the MCP settings).
+    ``log_dir`` is the shell's log directory (host and sidecar logs for the diagnostics bundle)."""
     state: dict = {}
+    job_manager = jobs.JobManager()
 
     def get_store() -> Store:
         if "store" not in state:
@@ -110,6 +124,7 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     app.state.mcp_settings = mcp_settings
     app.state.events = hub
     app.state.runs = runs
+    app.state.jobs = job_manager
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=ALLOWED_ORIGINS_REGEX,
@@ -127,7 +142,11 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
 
     @app.exception_handler(DataError)
     async def _data_error(_, exc: DataError):
-        return JSONResponse(status_code=422, content={"detail": str(exc)})
+        return JSONResponse(status_code=422, content={"detail": str(exc), "offline": bool(getattr(exc, "offline", False))})
+
+    @app.exception_handler(jobs.JobCancelled)
+    async def _cancelled(_, exc: jobs.JobCancelled):
+        return JSONResponse(status_code=409, content={"detail": tr("Operation cancelled"), "cancelled": True, "job_id": str(exc)})
 
     @app.exception_handler(ValueError)
     async def _value_error(_, exc: ValueError):
@@ -136,6 +155,11 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     # ------------------------------------------------------------------ meta
+    @app.get("/api/ping")
+    async def ping() -> dict:
+        """Liveness probe of the desktop watchdog: answered on the event loop, no I/O, no worker thread."""
+        return {"ok": True}
+
     @app.get("/api/health")
     def health() -> dict:
         s = get_store()
@@ -145,6 +169,8 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
             "uptime_s": round(time.time() - started, 1),
             "python": platform.python_version(),
             "db_path": str(s.path),
+            "schema_version": s.schema_version(),
+            "offline": NETWORK.is_offline(),
         }
 
     @app.get("/api/strategies")
@@ -166,7 +192,7 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     @app.get("/api/symbols/search")
     def search(q: str = Query("", max_length=40), online: bool = True) -> list[dict]:
         ql = q.strip().lower()
-        cached = {r["symbol"] for r in get_store().list_series()}
+        cached = {split_key(r["symbol"])[0] for r in get_store().list_series()}
         results: list[dict] = []
         seen: set[str] = set()
 
@@ -205,16 +231,37 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         return run_compare(get_md(), req, get_store())
 
     @app.post("/api/optimize")
-    def optimize(req: OptimizeRequest) -> dict:
-        return run_optimization(get_md(), req, store=get_store())
+    def optimize(req: OptimizeRequest, job_id: str | None = JobId) -> dict:
+        with job_manager.run("optimize", job_id):
+            return run_optimization(get_md(), req, store=get_store())
 
     @app.post("/api/walkforward")
-    def walkforward(req: WalkForwardRequest) -> dict:
-        return walk_forward(get_md(), req, get_store())
+    def walkforward(req: WalkForwardRequest, job_id: str | None = JobId) -> dict:
+        with job_manager.run("walkforward", job_id):
+            return walk_forward(get_md(), req, get_store())
 
     @app.post("/api/montecarlo")
-    def montecarlo(req: MonteCarloRequest) -> dict:
-        return monte_carlo(get_md(), req, get_store())
+    def montecarlo(req: MonteCarloRequest, job_id: str | None = JobId) -> dict:
+        with job_manager.run("montecarlo", job_id):
+            return monte_carlo(get_md(), req, get_store())
+
+    # ------------------------------------------------------------------- jobs
+    @app.get("/api/jobs")
+    def list_jobs() -> list[dict]:
+        return job_manager.list()
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str) -> dict:
+        job = job_manager.get(job_id)
+        if job is None or job.status == "pending":
+            raise HTTPException(404, tr("Job not found"))
+        return job.to_dict()
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str) -> dict:
+        if len(job_id) > 64:
+            raise HTTPException(400, tr("Job not found"))
+        return job_manager.cancel(job_id).to_dict()
 
     @app.post("/api/portfolio")
     def portfolio(req: PortfolioRequest) -> dict:
@@ -308,13 +355,25 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     @app.get("/api/cache")
     def cache_list() -> dict:
         s = get_store()
-        return {"series": s.list_series(), "db_size_bytes": s.file_size(), "db_path": str(s.path)}
+        return {"series": s.list_series(), "db_size_bytes": s.file_size(), "db_path": str(s.path),
+                "schema_version": s.schema_version(), "offline": NETWORK.is_offline()}
 
     @app.post("/api/cache/refresh")
     def cache_refresh(ref: SeriesRef) -> dict:
         log = RunLog()
         df = get_md().refresh_series(ref.symbol, ref.timeframe, log=log)
-        return {"rows": len(df), "log": log.entries}
+        return {"rows": len(df), "log": log.entries, "offline": bool(log.flags.get("offline"))}
+
+    @app.get("/api/cache/quality")
+    def cache_quality(symbol: str = Query(..., min_length=1, max_length=80), timeframe: str = Query("1d"),
+                      bad_tick_sigma: float = Query(BAD_TICK_SIGMA, gt=1, le=100)) -> dict:
+        """Integrity report of a cached series (``symbol`` is the cache key, e.g. ``AAPL#PR``)."""
+        if timeframe not in TIMEFRAMES:
+            raise HTTPException(422, tr("Unsupported timeframe '{timeframe}'. Use one of {options}", timeframe=timeframe, options=", ".join(TIMEFRAMES)))
+        df = get_md().load_cached(symbol, timeframe)
+        display, adj = split_key(symbol)
+        report = inspect_series(df, timeframe, classify(display), bad_tick_sigma=bad_tick_sigma)
+        return report | {"symbol": display, "key": symbol, "adjustment": adj, "timezone": profile(display).timezone}
 
     @app.delete("/api/cache/series")
     def cache_delete(symbol: str, timeframe: str | None = None) -> dict:
@@ -350,23 +409,38 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         return {"ok": True}
 
     @app.post("/api/watchlists/{wid}/refresh")
-    def refresh_watchlist(wid: int, timeframe: str = "1d", start: str | None = None) -> dict:
+    def refresh_watchlist(wid: int, timeframe: str = "1d", start: str | None = None, job_id: str | None = JobId) -> dict:
         wl = next((w for w in get_store().list_watchlists() if w["id"] == wid), None)
         if wl is None:
             raise HTTPException(404, tr("Watchlist not found"))
-        log = RunLog()
-        ctx = contextvars.copy_context()
+        with job_manager.run("watchlist", job_id) as job:
+            job.set_total(len(wl["symbols"]))
+            log = RunLog()
+            ctx = contextvars.copy_context()
 
-        def one(sym: str) -> dict:
+            def one(sym: str) -> dict:
+                if job.cancelled:
+                    return {"symbol": sym, "ok": False, "cancelled": True}
+                try:
+                    df = get_md().get_candles(sym, timeframe, start, None, log=log)
+                    return {"symbol": sym, "ok": True, "rows": len(df), "last": float(df["close"].iloc[-1])}
+                except Exception as exc:
+                    return {"symbol": sym, "ok": False, "error": str(exc)}
+                finally:
+                    job.advance(1, sym)
+
+            pool = ThreadPoolExecutor(max_workers=6)
             try:
-                df = get_md().get_candles(sym, timeframe, start, None, log=log)
-                return {"symbol": sym, "ok": True, "rows": len(df), "last": float(df["close"].iloc[-1])}
-            except Exception as exc:
-                return {"symbol": sym, "ok": False, "error": str(exc)}
-
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            results = list(pool.map(lambda s: ctx.copy().run(one, s), wl["symbols"]))
-        return {"results": results, "log": log.entries}
+                futures = [pool.submit(lambda s=s: ctx.copy().run(one, s)) for s in wl["symbols"]]
+                pending = set(futures)
+                while pending:
+                    jobs.checkpoint()
+                    _, pending = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
+                results = [f.result() for f in futures]
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+            jobs.checkpoint()
+        return {"results": results, "log": log.entries, "offline": bool(log.flags.get("offline"))}
 
     # -------------------------------------------------------------- settings
     @app.get("/api/settings")
@@ -439,6 +513,22 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
 
     if gate is not None:
         app.router.routes.append(Route("/mcp", endpoint=gate, methods=["GET", "POST", "DELETE"]))
+
+    # ----------------------------------------------------------- diagnostics
+    shell_logs = [Path(log_dir)] if log_dir else []
+
+    @app.get("/api/diagnostics/environment")
+    def diagnostics_environment() -> dict:
+        env = diagnostics.environment(get_store())
+        env["log_dir"] = str(diagnostics.log_dir())
+        return json_safe(diagnostics.sanitize(json.dumps(env, default=str)))
+
+    @app.get("/api/diagnostics/bundle")
+    def diagnostics_bundle() -> Response:
+        data = diagnostics.build_bundle(get_store(), shell_logs, {"offline": NETWORK.is_offline()})
+        name = f"backaxis-diagnostics-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+        return Response(content=data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
     # ---------------------------------------------------------------- backup
     @app.get("/api/backup")

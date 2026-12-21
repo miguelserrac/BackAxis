@@ -43,5 +43,7 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "slippage_pct": 0.05,
     "position_size_pct": 100.0,
     "crypto_exchange": "binance",
+    # Backup exchanges tried in order when the preferred one fails for a pair.
+    "crypto_fallback_exchanges": ["kraken", "coinbase", "okx", "kucoin", "bybit"],
     "theme": "light",
 }

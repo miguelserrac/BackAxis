@@ -34,6 +34,7 @@ class AssetProfile:
     borrow_rate: float  # annual %
     funding_rate: float  # annual %
     benchmark: str
+    timezone: str = "UTC"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -86,6 +87,36 @@ def _currency(symbol: str, asset_class: str) -> str:
     return "USD"
 
 
+#: Exchange time zone by ticker suffix (IANA names, so daylight saving is handled by tzdata).
+_SUFFIX_TZ = {
+    ".MC": "Europe/Madrid", ".DE": "Europe/Berlin", ".F": "Europe/Berlin", ".PA": "Europe/Paris",
+    ".AS": "Europe/Amsterdam", ".MI": "Europe/Rome", ".BR": "Europe/Brussels", ".LS": "Europe/Lisbon",
+    ".VI": "Europe/Vienna", ".HE": "Europe/Helsinki", ".IR": "Europe/Dublin", ".L": "Europe/London",
+    ".SW": "Europe/Zurich", ".ST": "Europe/Stockholm", ".OL": "Europe/Oslo", ".CO": "Europe/Copenhagen",
+    ".T": "Asia/Tokyo", ".HK": "Asia/Hong_Kong", ".SS": "Asia/Shanghai", ".SZ": "Asia/Shanghai",
+    ".AX": "Australia/Sydney", ".TO": "America/Toronto", ".V": "America/Toronto", ".SA": "America/Sao_Paulo",
+    ".MX": "America/Mexico_City", ".NS": "Asia/Kolkata", ".BO": "Asia/Kolkata", ".KS": "Asia/Seoul",
+}
+_INDEX_TZ = {
+    "^IBEX": "Europe/Madrid", "^GDAXI": "Europe/Berlin", "^STOXX50E": "Europe/Berlin", "^FCHI": "Europe/Paris",
+    "^FTSE": "Europe/London", "^N225": "Asia/Tokyo", "^HSI": "Asia/Hong_Kong",
+}
+
+
+def market_timezone(symbol: str) -> str:
+    """IANA time zone of the exchange session (``UTC`` for 24/7 crypto and for forex)."""
+    s = symbol.strip().upper()
+    cls = classify(s)
+    if cls in ("crypto", "forex") or s.startswith("CSV:"):
+        return "UTC"
+    if s in _INDEX_TZ:
+        return _INDEX_TZ[s]
+    for suffix, tz in _SUFFIX_TZ.items():
+        if s.endswith(suffix):
+            return tz
+    return "America/New_York"
+
+
 def profile(symbol: str, last_price: float | None = None) -> AssetProfile:
     cls = classify(symbol)
     taker, maker, spread, slip, borrow, funding, days, bench = _DEFAULTS[cls]
@@ -112,6 +143,7 @@ def profile(symbol: str, last_price: float | None = None) -> AssetProfile:
         borrow_rate=borrow,
         funding_rate=funding,
         benchmark=bench,
+        timezone=market_timezone(symbol),
     )
 
 

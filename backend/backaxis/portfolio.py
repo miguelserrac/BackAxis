@@ -5,6 +5,10 @@ so markets closed on a given day simply contribute a zero return). Target
 weights are recomputed at each rebalance date using only data up to that date
 (inverse volatility uses trailing returns), and turnover pays commission +
 slippage. Between rebalances holdings drift with prices.
+
+Components quoted in different currencies are converted to the base currency
+with historical FX rates before they are combined (see :mod:`backaxis.fx`);
+any asset that could not be converted is named in the result's warnings.
 """
 
 from __future__ import annotations
@@ -18,7 +22,9 @@ import numpy as np
 import pandas as pd
 
 from .assets import periods_per_year, profile
+from .backtest import data_status, notes_for
 from .data import MarketData
+from .fx import FxConverter, native_currency, resolve_base
 from .data.cache import to_unix
 from .i18n import num, tr
 from .logbook import RunLog
@@ -45,12 +51,39 @@ def run_portfolio(md: MarketData, req: PortfolioRequest) -> dict:
     ctx = contextvars.copy_context()
 
     def load(sym: str):
-        return sym, md.get_candles(sym, req.timeframe, req.start, req.end, log=log)
+        return sym, md.get_candles(sym, req.timeframe, req.start, req.end, log=log, adjustment=req.price_adjustment)
 
     frames: dict[str, pd.Series] = {}
     with ThreadPoolExecutor(max_workers=min(6, len(symbols))) as pool:
         for sym, df in pool.map(lambda s: ctx.copy().run(load, s), symbols):
             frames[sym] = df["close"]
+
+    # ------------------------------------------------- currency normalization
+    currencies = {sym: native_currency(sym, req.currencies) for sym in symbols}
+    base_ccy = resolve_base(req.base_currency, currencies)
+    fx = FxConverter(md, req.timeframe, req.start, req.end, log)
+    conversions = []
+    warnings: list[dict] = []
+    for sym in symbols:
+        converted, conv = fx.convert(sym, frames[sym], currencies[sym], base_ccy)
+        frames[sym] = converted.dropna()
+        conversions.append(conv.to_dict())
+        if conv.status == "converted":
+            log.info(tr("FX: {symbol} {src} → {dst} via {pairs}", symbol=sym, src=conv.currency, dst=base_ccy,
+                        pairs=" × ".join(conv.legs)))
+        elif conv.status == "partial":
+            log.warn(conv.message or "")
+            warnings.append({"code": "fx_partial", "symbol": sym, "message": conv.message})
+        elif conv.status == "failed":
+            log.warn(conv.message or "")
+            warnings.append({"code": "fx_failed", "symbol": sym, "currency": conv.currency, "message": conv.message})
+        elif conv.message:
+            log.info(conv.message)
+    native_left = sorted({c["currency"] for c in conversions if c["status"] == "failed"})
+    if native_left:
+        log.warn(tr("Mixed currencies: {symbols} not converted to {base}",
+                    symbols=", ".join(c["symbol"] for c in conversions if c["status"] == "failed"), base=base_ccy))
+
     prices = pd.concat(frames, axis=1).sort_index().ffill().dropna()
     if len(prices) < 30:
         raise ValueError(tr("Not enough overlapping history between the selected assets"))
@@ -111,7 +144,13 @@ def run_portfolio(md: MarketData, req: PortfolioRequest) -> dict:
     bench_curve = None
     if req.benchmark:
         try:
-            b = md.get_candles(req.benchmark, req.timeframe, req.start, req.end, log=log)["close"]
+            b = md.get_candles(req.benchmark, req.timeframe, req.start, req.end, log=log,
+                               adjustment=req.price_adjustment)["close"]
+            b_ccy = native_currency(req.benchmark, req.currencies)
+            b, b_conv = fx.convert(req.benchmark, b, b_ccy, base_ccy)
+            if b_conv.status == "failed":
+                warnings.append({"code": "fx_failed", "symbol": req.benchmark, "currency": b_ccy, "message": b_conv.message})
+            b = b.dropna()
             b = b.reindex(b.index.union(index)).ffill().reindex(index)
             bench_curve = (b / b.dropna().iloc[0] * req.initial_capital).bfill()
         except Exception as exc:
@@ -167,5 +206,9 @@ def run_portfolio(md: MarketData, req: PortfolioRequest) -> dict:
         "turnover": float(turnover),
         "total_costs": float(total_costs),
         "elapsed_ms": elapsed * 1000,
+        "fx": {"base_currency": base_ccy, "conversions": conversions},
+        "warnings": warnings,
+        "notes": notes_for(*(profile(s).asset_class for s in symbols)),
+        "data_status": data_status(log, symbols[0], req.price_adjustment),
         "log": log.entries,
     }

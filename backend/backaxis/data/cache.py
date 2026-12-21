@@ -3,16 +3,32 @@
 All candles are stored with UTC unix timestamps (seconds). Each (symbol, timeframe)
 pair keeps a coverage window that records which date range has already been
 requested from the provider, so that later requests only download what is missing.
+
+Concurrency: every connection runs in WAL mode with ``synchronous=NORMAL``, a
+10 s busy timeout and foreign keys enabled. Writes from every window, the
+incremental cache, background jobs and the MCP server go through one write lock
+per database file (``BEGIN IMMEDIATE`` inside it), so readers never block and
+writers queue instead of failing with ``database is locked``.
+
+Price adjustment: series from providers that distinguish splits and dividends
+are stored under separate keys (``AAPL`` for total return, ``AAPL#PR`` for price
+return), so adjusted and unadjusted candles are never mixed.
+
+Migrations: before any schema migration of an existing database, a consistent
+copy is written with the SQLite online backup API
+(``backaxis_cache.db.bak-v<old>-<timestamp>``); only the newest three are kept.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -59,11 +75,98 @@ CREATE TABLE IF NOT EXISTS settings (
 """
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+#: SQLite busy timeout in milliseconds (waits for a concurrent writer instead of failing).
+BUSY_TIMEOUT_MS = 10_000
+#: Pre-migration backups kept next to the database.
+BACKUPS_KEPT = 3
+
+logger = logging.getLogger("backaxis.cache")
+
+# ------------------------------------------------------------- price adjustment
+TOTAL_RETURN = "total_return"
+PRICE_RETURN = "price_return"
+ADJUSTMENTS = (TOTAL_RETURN, PRICE_RETURN)
+PRICE_RETURN_SUFFIX = "#PR"
+
+
+def storage_key(symbol: str, adjustment: str = TOTAL_RETURN) -> str:
+    """Cache key of a series: price-return candles get their own key."""
+    if adjustment == PRICE_RETURN and not symbol.endswith(PRICE_RETURN_SUFFIX):
+        return symbol + PRICE_RETURN_SUFFIX
+    return symbol
+
+
+def split_key(key: str) -> tuple[str, str]:
+    """(display symbol, adjustment) of a cache key."""
+    if key.endswith(PRICE_RETURN_SUFFIX):
+        return key[: -len(PRICE_RETURN_SUFFIX)], PRICE_RETURN
+    return key, TOTAL_RETURN
+
+
+# ------------------------------------------------------------------ write locks
+_WRITE_LOCKS: dict[str, threading.RLock] = {}
+_WRITE_LOCKS_GUARD = threading.Lock()
+
+
+def write_lock_for(path: Path) -> threading.RLock:
+    """One re-entrant write lock per database file, shared by every Store on it."""
+    key = str(Path(path).resolve())
+    with _WRITE_LOCKS_GUARD:
+        return _WRITE_LOCKS.setdefault(key, threading.RLock())
+
+
+def configure(con: sqlite3.Connection) -> sqlite3.Connection:
+    con.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+
+def backup_database(path: Path, version: int, keep: int = BACKUPS_KEPT) -> Path | None:
+    """Consistent copy of ``path`` using the SQLite backup API; prunes older copies."""
+    path = Path(path)
+    if not path.exists() or path.stat().st_size == 0:
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    target = path.with_name(f"{path.name}.bak-v{version}-{stamp}")
+    src = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
+    dst = sqlite3.connect(target)
+    try:
+        src.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    prune_backups(path, keep)
+    logger.info("Database backup before migration: %s", target.name)
+    return target
+
+
+def list_backups(path: Path) -> list[Path]:
+    path = Path(path)
+    return sorted(path.parent.glob(f"{path.name}.bak-*"), key=lambda p: (p.stat().st_mtime, p.name))
+
+
+def prune_backups(path: Path, keep: int = BACKUPS_KEPT) -> None:
+    backups = list_backups(path)
+    for old in backups[: max(0, len(backups) - keep)]:
+        try:
+            old.unlink()
+        except OSError:  # in use or already gone: try again next migration
+            continue
 
 
 def _columns(con: sqlite3.Connection, table: str) -> set[str]:
     return {r[1] for r in con.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def needs_migration(con: sqlite3.Connection) -> int | None:
+    """Current schema version of an existing database that must be migrated, else None."""
+    version = con.execute("PRAGMA user_version").fetchone()[0]
+    has_tables = con.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] > 0
+    return int(version) if has_tables and version < SCHEMA_VERSION else None
 
 
 def migrate(con: sqlite3.Connection) -> None:
@@ -96,6 +199,8 @@ def migrate(con: sqlite3.Connection) -> None:
             );
             """
         )
+    if version < 3 and "adjustment" not in _columns(con, "series_meta"):
+        con.execute(f"ALTER TABLE series_meta ADD COLUMN adjustment TEXT NOT NULL DEFAULT '{TOTAL_RETURN}'")
     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
@@ -107,28 +212,65 @@ class SeriesMeta:
     coverage_start: int
     coverage_end: int
     updated_at: int
+    adjustment: str = TOTAL_RETURN
 
 
 class Store:
-    """Thread-safe SQLite store (one connection per call, WAL journal)."""
+    """Thread-safe SQLite store (one connection per call, WAL journal, serialized writes)."""
 
     def __init__(self, path: Path | str | None = None) -> None:
         self.path = Path(path) if path else cache_db_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
-        with self._conn() as con:
-            migrate(con)
+        self._lock = write_lock_for(self.path)
+        self.last_backup: Path | None = None
+        with self._lock:
+            con = configure(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_MS / 1000))
+            try:
+                old = needs_migration(con)
+            finally:
+                con.close()
+            if old is not None:
+                self.last_backup = backup_database(self.path, old)
+            with self._conn() as con:
+                migrate(con)
+
+    def _connect(self) -> sqlite3.Connection:
+        return configure(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_MS / 1000))
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
-        con = sqlite3.connect(self.path, timeout=30)
+        con = self._connect()
         try:
-            con.execute("PRAGMA journal_mode=WAL")
-            con.execute("PRAGMA synchronous=NORMAL")
             yield con
             con.commit()
         finally:
             con.close()
+
+    @contextmanager
+    def _write(self) -> Iterator[sqlite3.Connection]:
+        """Serialized write transaction (process-wide lock + ``BEGIN IMMEDIATE``)."""
+        with self._lock:
+            con = self._connect()
+            try:
+                for attempt in range(6):
+                    try:
+                        con.execute("BEGIN IMMEDIATE")
+                        break
+                    except sqlite3.OperationalError as exc:  # another process holds the write lock
+                        if ("locked" not in str(exc) and "busy" not in str(exc)) or attempt == 5:
+                            raise
+                        time.sleep(0.05 * 2 ** attempt)
+                yield con
+                con.commit()
+            except BaseException:
+                con.rollback()
+                raise
+            finally:
+                con.close()
+
+    def schema_version(self) -> int:
+        with self._conn() as con:
+            return int(con.execute("PRAGMA user_version").fetchone()[0])
 
     # ------------------------------------------------------------------ candles
     def upsert_candles(self, symbol: str, timeframe: str, df: pd.DataFrame) -> int:
@@ -147,7 +289,7 @@ class Store:
                 df["volume"].fillna(0).astype(float).tolist(),
             )
         )
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             con.executemany(
                 "INSERT OR REPLACE INTO candles VALUES (?,?,?,?,?,?,?,?)",
                 rows,
@@ -183,17 +325,20 @@ class Store:
     def get_meta(self, symbol: str, timeframe: str) -> SeriesMeta | None:
         with self._conn() as con:
             row = con.execute(
-                "SELECT symbol, timeframe, source, coverage_start, coverage_end, updated_at "
+                "SELECT symbol, timeframe, source, coverage_start, coverage_end, updated_at, adjustment "
                 "FROM series_meta WHERE symbol=? AND timeframe=?",
                 (symbol, timeframe),
             ).fetchone()
         return SeriesMeta(*row) if row else None
 
-    def set_meta(self, symbol: str, timeframe: str, source: str, start: int, end: int) -> None:
-        with self._lock, self._conn() as con:
+    def set_meta(self, symbol: str, timeframe: str, source: str, start: int, end: int,
+                 adjustment: str | None = None) -> None:
+        adj = adjustment or split_key(symbol)[1]
+        with self._write() as con:
             con.execute(
-                "INSERT OR REPLACE INTO series_meta VALUES (?,?,?,?,?,?)",
-                (symbol, timeframe, source, int(start), int(end), int(time.time())),
+                "INSERT OR REPLACE INTO series_meta (symbol, timeframe, source, coverage_start, coverage_end, "
+                "updated_at, adjustment) VALUES (?,?,?,?,?,?,?)",
+                (symbol, timeframe, source, int(start), int(end), int(time.time()), adj),
             )
 
     def list_series(self) -> list[dict]:
@@ -201,7 +346,7 @@ class Store:
             rows = con.execute(
                 """
                 SELECT m.symbol, m.timeframe, m.source, m.coverage_start, m.coverage_end, m.updated_at,
-                       COUNT(c.ts), MIN(c.ts), MAX(c.ts)
+                       COUNT(c.ts), MIN(c.ts), MAX(c.ts), m.adjustment
                 FROM series_meta m
                 LEFT JOIN candles c ON c.symbol = m.symbol AND c.timeframe = m.timeframe
                 GROUP BY m.symbol, m.timeframe
@@ -209,10 +354,13 @@ class Store:
                 """
             ).fetchall()
         out = []
-        for sym, tf, src, cs, ce, upd, n, first, last in rows:
+        for sym, tf, src, cs, ce, upd, n, first, last, adj in rows:
+            display, key_adj = split_key(sym)
             out.append(
                 {
-                    "symbol": sym,
+                    "symbol": display,
+                    "key": sym,
+                    "adjustment": adj or key_adj,
                     "timeframe": tf,
                     "source": src,
                     "coverage_start": cs,
@@ -228,7 +376,7 @@ class Store:
         return out
 
     def delete_series(self, symbol: str, timeframe: str | None = None) -> int:
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             if timeframe:
                 cur = con.execute("DELETE FROM candles WHERE symbol=? AND timeframe=?", (symbol, timeframe))
                 con.execute("DELETE FROM series_meta WHERE symbol=? AND timeframe=?", (symbol, timeframe))
@@ -238,17 +386,37 @@ class Store:
             return cur.rowcount
 
     def clear_cache(self) -> None:
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             con.execute("DELETE FROM candles")
             con.execute("DELETE FROM series_meta")
         self.vacuum()
 
     def vacuum(self) -> None:
-        con = sqlite3.connect(self.path, timeout=30)
-        try:
-            con.execute("VACUUM")
-        finally:
-            con.close()
+        with self._lock:
+            con = self._connect()
+            try:
+                con.execute("VACUUM")
+            finally:
+                con.close()
+
+    def stats(self) -> dict:
+        """Counts used by the diagnostics bundle (no symbols, no personal data)."""
+        with self._conn() as con:
+            series = con.execute("SELECT COUNT(*), COUNT(DISTINCT symbol) FROM series_meta").fetchone()
+            candles = con.execute("SELECT COUNT(*) FROM candles").fetchone()[0]
+            snapshots = con.execute("SELECT COUNT(*) FROM backtests").fetchone()[0]
+            journal = con.execute("PRAGMA journal_mode").fetchone()[0]
+            version = con.execute("PRAGMA user_version").fetchone()[0]
+        return {
+            "schema_version": int(version),
+            "journal_mode": journal,
+            "series": int(series[0]),
+            "cached_tickers": int(series[1]),
+            "candles": int(candles),
+            "snapshots": int(snapshots),
+            "db_size_bytes": self.file_size(),
+            "backups": [p.name for p in list_backups(self.path)],
+        }
 
     def file_size(self) -> int:
         total = 0
@@ -278,7 +446,7 @@ class Store:
 
     def save_backtest(self, name: str, request: dict, summary: dict, tags: list[str] | None = None,
                       notes: str = "", curve: list | None = None) -> int:
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             cur = con.execute(
                 "INSERT INTO backtests (name, created_at, request, summary, tags, notes, curve) VALUES (?,?,?,?,?,?,?)",
                 (name, int(time.time()), json.dumps(request), json.dumps(summary), json.dumps(tags or []), notes,
@@ -307,11 +475,11 @@ class Store:
             sets.append("notes=?"); args.append(notes)
         if not sets:
             return False
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             return con.execute(f"UPDATE backtests SET {', '.join(sets)} WHERE id=?", (*args, bt_id)).rowcount > 0
 
     def delete_backtest(self, bt_id: int) -> bool:
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             return con.execute("DELETE FROM backtests WHERE id=?", (bt_id,)).rowcount > 0
 
     # ------------------------------------------------------- custom strategies
@@ -327,7 +495,7 @@ class Store:
 
     def save_custom_strategy(self, name: str, spec: dict, sid: int | None = None) -> int:
         now = int(time.time())
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             if sid is not None and con.execute("SELECT 1 FROM custom_strategies WHERE id=?", (sid,)).fetchone():
                 con.execute("UPDATE custom_strategies SET name=?, spec=?, updated_at=? WHERE id=?", (name, json.dumps(spec), now, sid))
                 return sid
@@ -338,7 +506,7 @@ class Store:
             return int(cur.lastrowid)
 
     def delete_custom_strategy(self, sid: int) -> bool:
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             return con.execute("DELETE FROM custom_strategies WHERE id=?", (sid,)).rowcount > 0
 
     # --------------------------------------------------------------- watchlists
@@ -349,7 +517,7 @@ class Store:
 
     def save_watchlist(self, name: str, symbols: list[str], wid: int | None = None) -> int:
         clean = list(dict.fromkeys(s.strip() for s in symbols if s.strip()))
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             if wid is not None and con.execute("SELECT 1 FROM watchlists WHERE id=?", (wid,)).fetchone():
                 con.execute("UPDATE watchlists SET name=?, symbols=? WHERE id=?", (name, json.dumps(clean), wid))
                 return wid
@@ -358,7 +526,7 @@ class Store:
             return int(cur.lastrowid)
 
     def delete_watchlist(self, wid: int) -> bool:
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             return con.execute("DELETE FROM watchlists WHERE id=?", (wid,)).rowcount > 0
 
     # ----------------------------------------------------------------- backup
@@ -380,7 +548,7 @@ class Store:
     def import_backup(self, data: dict, replace: bool = False) -> dict:
         if data.get("format") != "backaxis-backup":
             raise ValueError("Not a BackAxis backup file")
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             if replace:
                 con.execute("DELETE FROM custom_strategies")
                 con.execute("DELETE FROM watchlists")
@@ -413,7 +581,7 @@ class Store:
         return out
 
     def update_settings(self, values: dict) -> dict:
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             con.executemany(
                 "INSERT OR REPLACE INTO settings VALUES (?,?)",
                 [(k, json.dumps(v)) for k, v in values.items() if k in DEFAULT_SETTINGS],
@@ -421,7 +589,7 @@ class Store:
         return self.get_settings()
 
     def reset_settings(self) -> dict:
-        with self._lock, self._conn() as con:
+        with self._write() as con:
             con.execute("DELETE FROM settings")
         return self.get_settings()
 

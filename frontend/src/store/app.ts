@@ -10,7 +10,9 @@ import type {
   BacktestResult,
   BuilderSpec,
   Direction,
+  IntrabarPolicy,
   OrderType,
+  PriceAdjustment,
   SizingMode,
   LogEntry,
   ParamValue,
@@ -102,6 +104,10 @@ export interface Config {
   lossStreakEnabled: boolean;
   lossStreak: number;
   lossPauseBars: number;
+  // data & execution assumptions
+  intrabarPolicy: IntrabarPolicy;
+  priceAdjustment: PriceAdjustment;
+  sessionTimezone: "utc" | "exchange";
   // validation & analytics
   annualization: "auto" | "observed";
   oosMode: "none" | "ratio" | "date";
@@ -203,6 +209,9 @@ export const defaultConfig: Config = {
   lossStreakEnabled: false,
   lossStreak: 5,
   lossPauseBars: 10,
+  intrabarPolicy: "conservative",
+  priceAdjustment: "total_return",
+  sessionTimezone: "utc",
   annualization: "auto",
   oosMode: "none",
   oosRatioPct: 30,
@@ -340,6 +349,9 @@ export function buildRequest(config: Config, strategies: StrategyInfo[], patch?:
     oos_ratio: c.oosRatioPct / 100,
     oos_date: c.oosDate || null,
     benchmark: c.benchmark.trim() || null,
+    intrabar_policy: c.intrabarPolicy,
+    price_adjustment: c.priceAdjustment,
+    session_timezone: c.sessionTimezone,
     ...patch,
   };
 }

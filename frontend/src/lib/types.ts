@@ -92,6 +92,73 @@ export interface BacktestRequest {
   oos_ratio?: number;
   oos_date?: string | null;
   benchmark?: string | null;
+  intrabar_policy?: IntrabarPolicy;
+  price_adjustment?: PriceAdjustment;
+  session_timezone?: "utc" | "exchange";
+}
+
+export type IntrabarPolicy = "conservative" | "optimistic" | "sub_timeframe";
+export type PriceAdjustment = "total_return" | "price_return";
+
+/** How stop/target touches inside one bar were resolved for a run. */
+export interface IntrabarInfo {
+  policy: IntrabarPolicy;
+  ambiguous_bars: number;
+  stop_first: number;
+  target_first: number;
+  resolved?: number;
+  unresolved?: number;
+  sub_timeframe?: string | null;
+}
+
+export type QualityIssue = "duplicates" | "unsorted" | "missing" | "non_positive" | "ohlc_inconsistent" | "bad_ticks" | "gaps";
+
+export interface DataQualitySummary {
+  severity: "ok" | "warn" | "error";
+  total: number;
+  issues: Partial<Record<QualityIssue, number>>;
+  rows: number;
+  calendar: "24/7" | "sessions" | null;
+  max_gap_days: number;
+}
+
+export interface QualityReport {
+  symbol: string;
+  key: string;
+  adjustment: PriceAdjustment;
+  timezone: string;
+  rows: number;
+  timeframe: string;
+  asset_class: string;
+  calendar: "24/7" | "sessions";
+  bad_tick_sigma: number;
+  first_ts: number | null;
+  last_ts: number | null;
+  issues: Record<QualityIssue, number>;
+  samples: Record<QualityIssue, number[]>;
+  total: number;
+  severity: "ok" | "warn" | "error";
+  max_gap_days: number;
+}
+
+export interface DataStatus {
+  offline: boolean;
+  sources: Record<string, string>;
+  adjustment: PriceAdjustment | null;
+}
+
+export type ResultNote = "survivorship_bias";
+
+export interface JobStatus {
+  id: string;
+  kind: string;
+  status: "running" | "cancelling" | "done" | "error" | "cancelled";
+  done: number;
+  total: number;
+  progress_pct: number | null;
+  message: string;
+  error: string | null;
+  elapsed_s: number;
 }
 
 export interface Metrics {
@@ -206,6 +273,7 @@ export interface AssetProfile {
   borrow_rate: number;
   funding_rate: number;
   benchmark: string;
+  timezone?: string;
 }
 
 export interface GroupStat {
@@ -264,6 +332,10 @@ export interface BacktestResult {
   strategy: StrategyInfo;
   log: LogEntry[];
   timing_ms: { data: number; engine: number };
+  intrabar?: IntrabarInfo;
+  data_quality?: DataQualitySummary;
+  data_status?: DataStatus;
+  notes?: ResultNote[];
 }
 
 export interface CompareRun {
@@ -386,6 +458,19 @@ export interface PortfolioRequest {
   commission_pct: number;
   slippage_pct: number;
   benchmark: string | null;
+  base_currency?: string;
+  currencies?: Record<string, string> | null;
+  price_adjustment?: PriceAdjustment;
+}
+
+export interface FxConversion {
+  symbol: string;
+  currency: string;
+  base: string;
+  status: "same" | "converted" | "partial" | "failed";
+  pairs: string[];
+  coverage_pct: number | null;
+  message: string | null;
 }
 
 export interface PortfolioResult {
@@ -414,6 +499,10 @@ export interface PortfolioResult {
   total_costs: number;
   elapsed_ms: number;
   log: LogEntry[];
+  fx?: { base_currency: string; conversions: FxConversion[] };
+  warnings?: { code: "fx_failed" | "fx_partial"; symbol: string; currency?: string; message: string | null }[];
+  notes?: ResultNote[];
+  data_status?: DataStatus;
 }
 
 export type Comparator = "crosses_above" | "crosses_below" | "gt" | "lt" | "gte" | "lte" | "between";
@@ -499,6 +588,9 @@ export interface IndicatorsResult {
 
 export interface CachedSeries {
   symbol: string;
+  /** Cache key (``AAPL#PR`` for price-return candles). */
+  key?: string;
+  adjustment?: PriceAdjustment;
   timeframe: Timeframe;
   source: string;
   coverage_start: number;
@@ -527,6 +619,7 @@ export interface Settings {
   slippage_pct: number;
   position_size_pct: number;
   crypto_exchange: string;
+  crypto_fallback_exchanges?: string[];
   theme: "light" | "dark";
 }
 

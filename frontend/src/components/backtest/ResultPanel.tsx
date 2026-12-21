@@ -3,6 +3,7 @@ import { useCallback } from "react";
 import { useT } from "../../i18n";
 import type { Trade } from "../../lib/types";
 import { useApp } from "../../store/app";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { EmptyState, Skeleton } from "../ui/Misc";
 import type { BottomTabKind } from "../windows/panels";
 import { ComparisonTable } from "./ComparisonTable";
@@ -13,8 +14,18 @@ import { MonteCarloPanel } from "./MonteCarloPanel";
 import { Tearsheet } from "./Tearsheet";
 import { TradeLog } from "./TradeLog";
 
-/** Content of one bottom-dock tab; also rendered alone in a pop-out window. */
+/** Content of one bottom-dock tab; also rendered alone in a pop-out window. A rendering
+ * error stays inside the tab (Retry / copy details) and clears with the next run. */
 export function ResultPanel({ tab }: { tab: BottomTabKind | "log" }) {
+  const runId = useApp((s) => s.runId);
+  return (
+    <ErrorBoundary scope={`result:${tab}`} compact resetKey={`${tab}|${runId}`}>
+      <ResultPanelBody tab={tab} />
+    </ErrorBoundary>
+  );
+}
+
+function ResultPanelBody({ tab }: { tab: BottomTabKind | "log" }) {
   const { t } = useT();
   const result = useApp((s) => s.result);
   const running = useApp((s) => s.running);

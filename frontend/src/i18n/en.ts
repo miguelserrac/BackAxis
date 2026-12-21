@@ -1,6 +1,7 @@
 import { enPro } from "./en_pro";
 import { enMcp } from "./en_mcp";
 import { enWindows } from "./en_windows";
+import { enRobust } from "./en_robust";
 
 /** English dictionary: the source of truth for every translation key. */
 const enBase = {
@@ -565,10 +566,11 @@ const enBase = {
   },
 };
 
-export const en = { ...enBase, ...enPro, ...enWindows, ...enMcp };
+export const en = { ...enBase, ...enPro, ...enWindows, ...enMcp, ...enRobust };
 
 type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 export type Dictionary = Widen<typeof en>;
 export type DictionaryPro = Widen<typeof enPro>;
 export type DictionaryWindows = Widen<typeof enWindows>;
 export type DictionaryMcp = Widen<typeof enMcp>;
+export type DictionaryRobust = Widen<typeof enRobust>;

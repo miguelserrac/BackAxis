@@ -101,7 +101,8 @@ def build_server(service: McpService) -> MCPServer:
         title="BackAxis",
         version=__version__,
         instructions=INSTRUCTIONS,
-        log_level=None,  # the engine configures logging (stderr in stdio mode)
+        # The engine configures logging first (stderr in stdio mode); basicConfig is then a no-op.
+        log_level="WARNING",
         website_url="https://github.com/miguelserrac/BackAxis",
     )
 
@@ -121,7 +122,8 @@ def build_server(service: McpService) -> MCPServer:
     @mcp.tool(annotations=COMPUTE)
     def get_market_data_summary(symbol: Symbol, timeframe: Timeframe = "1d", start: Date = None, end: Date = None) -> dict[str, Any]:
         """Load a ticker (from cache, downloading only missing candles) and summarize it: date range, bars,
-        last price, change, annualized volatility, max drawdown and detected asset class. Never returns raw candles."""
+        last price, change, annualized volatility, max drawdown, detected asset class and a data-integrity summary
+        (duplicates, missing values, OHLC inconsistencies, bad ticks, gaps). Never returns raw candles."""
         return _call(service, "get_market_data_summary", service.get_market_data_summary,
                      symbol=symbol, timeframe=timeframe, start=start, end=end)
 

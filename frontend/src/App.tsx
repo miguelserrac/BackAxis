@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect } from "react";
 import { CommandPalette } from "./components/layout/CommandPalette";
+import { EngineBanner } from "./components/layout/EngineBanner";
 import { NavRail } from "./components/layout/NavRail";
 import { Ribbon } from "./components/layout/Ribbon";
 import { SaveSnapshotDialog } from "./components/layout/SaveSnapshotDialog";
@@ -9,6 +10,7 @@ import { SidePanel } from "./components/layout/SidePanel";
 import { StatusBar } from "./components/layout/StatusBar";
 import { Toaster } from "./components/layout/Toaster";
 import { UpdateBanner } from "./components/layout/UpdateBanner";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { DetachedPlaceholder } from "./components/windows/DetachedPlaceholder";
 import { PanelWindow } from "./components/windows/PanelWindow";
 import { isPanelKind, panelForView } from "./components/windows/panels";
@@ -173,7 +175,12 @@ function PanelApp() {
   if (!isPanelKind(panelParam)) return null;
   return (
     <MotionConfig reducedMotion="user">
-      <PanelWindow kind={panelParam} />
+      <div className="flex h-full flex-col">
+        <EngineBanner />
+        <div className="flex min-h-0 flex-1 flex-col *:min-h-0 *:flex-1">
+          <PanelWindow kind={panelParam} />
+        </div>
+      </div>
       <Toaster />
     </MotionConfig>
   );
@@ -233,6 +240,7 @@ function WorkspaceApp() {
     <MotionConfig reducedMotion="user">
       <div className="flex h-full flex-col">
         <Ribbon />
+        <EngineBanner />
         <UpdateBanner />
         <div className="flex min-h-0 flex-1">
           <NavRail />
@@ -247,7 +255,13 @@ function WorkspaceApp() {
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               >
-                {viewDetached && viewPanel ? <DetachedPlaceholder kind={viewPanel} className="m-2.5 flex-1" /> : <ViewComponent />}
+                {viewDetached && viewPanel ? (
+                  <DetachedPlaceholder kind={viewPanel} className="m-2.5 flex-1" />
+                ) : (
+                  <ErrorBoundary scope={`view:${view}`} resetKey={view}>
+                    <ViewComponent />
+                  </ErrorBoundary>
+                )}
               </motion.div>
             </AnimatePresence>
           </main>

@@ -2,12 +2,14 @@ import type { Dictionary } from "./en";
 import { esPro } from "./es_pro";
 import { esMcp } from "./es_mcp";
 import { esWindows } from "./es_windows";
+import { esRobust } from "./es_robust";
 
 /** Diccionario en español (castellano). Debe tener exactamente las mismas claves que `en`. */
 export const es: Dictionary = {
   ...esPro,
   ...esWindows,
   ...esMcp,
+  ...esRobust,
   common: {
     backtest: "Backtest",
     buyHold: "Buy & Hold",

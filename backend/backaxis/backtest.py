@@ -6,16 +6,18 @@ import contextvars
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
 
 from . import analytics
-from .assets import AssetProfile, periods_per_year, profile
+from .assets import AssetProfile, market_timezone, periods_per_year, profile
 from .data import MarketData
 from .data.cache import to_unix
-from .engine import EngineConfig, SimulationResult, simulate
+from .data.providers import TIMEFRAMES
+from .data.quality import compact_summary, inspect_series
+from .engine import SUB_TIMEFRAME, EngineConfig, SimulationResult, SubBarResolver, simulate
 from .guard import warnings_for
 from .i18n import num, tr
 from .logbook import RunLog
@@ -35,6 +37,10 @@ EVENT_MESSAGES = {
     "risk_no_stop": "Risk sizing needs a stop-loss (% or ATR); falling back to percent sizing",
 }
 MAX_LOGGED_EVENTS = 40
+#: Asset classes evaluated on today's listings, exposed to survivorship bias.
+SURVIVORSHIP_CLASSES = ("equity", "index")
+#: Context key carrying the lower-timeframe resolver (also shipped to optimizer workers).
+RESOLVER_KEY = "intrabar_resolver"
 
 
 @dataclass
@@ -48,6 +54,7 @@ class Prepared:
     cfg: EngineConfig
     bench_close: pd.Series
     log: RunLog = field(default_factory=RunLog)
+    sub_timeframe: str | None = None
 
 
 def align(series: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
@@ -58,7 +65,7 @@ def align(series: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
 
 def _benchmark_close(md: MarketData, symbol: str, req: BacktestRequest, df: pd.DataFrame, log: RunLog) -> pd.Series | None:
     try:
-        b = md.get_candles(symbol, req.timeframe, req.start, req.end, log=log)
+        b = md.get_candles(symbol, req.timeframe, req.start, req.end, log=log, adjustment=req.price_adjustment)
     except Exception as exc:  # benchmark is optional context: warn and continue
         log.warn(tr("Benchmark {symbol} unavailable: {error}", symbol=symbol, error=exc))
         return None
@@ -69,7 +76,8 @@ def prepare(md: MarketData, req: BacktestRequest, store=None, log: RunLog | None
     log = log or RunLog()
     strategy = resolve(req.strategy, store, req.custom_spec)
     params = strategy.resolve_params(req.params)
-    df = md.get_candles(req.symbol, req.timeframe, req.start, req.end, refresh=req.refresh, log=log)
+    df = md.get_candles(req.symbol, req.timeframe, req.start, req.end, refresh=req.refresh, log=log,
+                        adjustment=req.price_adjustment)
     prof = profile(req.symbol, float(df["close"].iloc[-1]))
     if req.annualization == "auto":
         ppy = periods_per_year(df.index, prof.trading_days)
@@ -87,7 +95,39 @@ def prepare(md: MarketData, req: BacktestRequest, store=None, log: RunLog | None
         bc = _benchmark_close(md, req.benchmark.strip(), req, df, log)
         if bc is not None:
             bench_close = bc
-    return Prepared(df, strategy, params, ctx, prof, ppy, req.engine_config(ppy), bench_close, log)
+    cfg = req.engine_config(ppy)
+    if req.session_timezone == "exchange":
+        tz = market_timezone(req.symbol)
+        cfg = replace(cfg, session_tz=tz)
+        if req.weekdays or req.hour_start is not None or req.hour_end is not None:
+            log.info(tr("Session filters on exchange time ({tz})", tz=tz))
+    sub_tf = None
+    if req.intrabar_policy == "sub_timeframe" and (cfg.stop_loss or cfg.stop_atr or cfg.trailing_stop or cfg.trailing_atr):
+        resolver, sub_tf = _intrabar_resolver(md, req, df, log)
+        if resolver is not None:
+            ctx[RESOLVER_KEY] = resolver
+    return Prepared(df, strategy, params, ctx, prof, ppy, cfg, bench_close, log, sub_tf)
+
+
+def _intrabar_resolver(md: MarketData, req: BacktestRequest, df: pd.DataFrame, log: RunLog) -> tuple[SubBarResolver | None, str | None]:
+    """Lower-timeframe bars (cached or downloaded) used to order stop/target touches inside a bar."""
+    sub_tf = SUB_TIMEFRAME.get(req.timeframe)
+    if not sub_tf:
+        log.warn(tr("No lower timeframe below {tf}: ambiguous bars use the conservative assumption", tf=req.timeframe))
+        return None, None
+    bar = TIMEFRAMES[req.timeframe]
+    start = df.index[0]
+    end = df.index[-1] + pd.Timedelta(seconds=bar)
+    try:
+        sub = md.get_candles(req.symbol, sub_tf, start.to_pydatetime(), end.to_pydatetime(), log=log,
+                             adjustment=req.price_adjustment)
+    except Exception as exc:  # partial coverage is normal (intraday history is limited)
+        log.warn(tr("Sub-timeframe {tf} data unavailable ({error}); ambiguous bars use the conservative assumption",
+                    tf=sub_tf, error=exc))
+        return None, sub_tf
+    log.info(tr("Intrabar resolution with {tf} bars: {n} candles ({start} → {end})", tf=sub_tf, n=num(len(sub)),
+                start=f"{sub.index[0]:%Y-%m-%d}", end=f"{sub.index[-1]:%Y-%m-%d}"))
+    return SubBarResolver(sub, bar, sub_tf), sub_tf
 
 
 def run_core(df: pd.DataFrame, strategy: Strategy, params: dict, cfg: EngineConfig, ctx: dict | None = None,
@@ -104,6 +144,7 @@ def run_core(df: pd.DataFrame, strategy: Strategy, params: dict, cfg: EngineConf
         cfg,
         signals.short_entries if short_ok else None,
         signals.short_exits if short_ok else None,
+        resolver=(ctx or {}).get(RESOLVER_KEY),
     )
     metrics = compute_metrics(sim.equity, sim.benchmark, sim.trades, cfg.initial_capital, sim.position, ppy or cfg.periods_per_year)
     return signals, sim, metrics
@@ -170,6 +211,35 @@ def _log_events(log: RunLog, events: list[dict]) -> None:
         log.warn(tr("… and {n} more risk events", n=len(events) - MAX_LOGGED_EVENTS))
 
 
+POLICY_LABELS = {"conservative": "conservative (stop first)", "optimistic": "optimistic (target first)",
+                 "sub_timeframe": "sub-timeframe"}
+
+
+def _log_intrabar(log: RunLog, ib: dict) -> None:
+    policy = tr(POLICY_LABELS.get(ib["policy"], ib["policy"]))
+    if ib["policy"] == "sub_timeframe":
+        log.info(tr("Intrabar policy: {policy} · {n} ambiguous bars · {ok} resolved with {tf} · {fb} conservative fallback",
+                    policy=policy, n=ib["ambiguous_bars"], ok=ib.get("resolved", 0), tf=ib.get("sub_timeframe") or "—",
+                    fb=ib.get("unresolved", 0)))
+        if ib.get("unresolved"):
+            log.warn(tr("{n} ambiguous bars had no usable lower-timeframe data: stop assumed first", n=ib["unresolved"]))
+    else:
+        log.info(tr("Intrabar policy: {policy} · {n} ambiguous bars (stop and target inside the same bar)",
+                    policy=policy, n=ib["ambiguous_bars"]))
+
+
+def data_status(log: RunLog, symbol: str, adjustment: str | None) -> dict:
+    return {
+        "offline": bool(log.flags.get("offline")),
+        "sources": dict(log.flags.get("sources", {})),
+        "adjustment": adjustment,
+    }
+
+
+def notes_for(*asset_classes: str) -> list[str]:
+    return ["survivorship_bias"] if any(c in SURVIVORSHIP_CLASSES for c in asset_classes) else []
+
+
 def run_backtest(md: MarketData, req: BacktestRequest, store=None) -> dict:
     log = RunLog()
     t0 = time.perf_counter()
@@ -190,6 +260,12 @@ def run_backtest(md: MarketData, req: BacktestRequest, store=None) -> dict:
         )
     )
     _log_events(log, sim.events)
+    intrabar = sim.intrabar.to_dict(prep.sub_timeframe)
+    _log_intrabar(log, intrabar)
+    quality = inspect_series(df, req.timeframe, prep.profile.asset_class)
+    if quality["total"]:
+        issues = ", ".join(f"{k}={v}" for k, v in quality["issues"].items() if v)
+        log.warn(tr("Data quality: {details} (see Data / Cache inspector)", details=issues))
 
     cut = analytics.split_index(df.index, req.oos_mode, req.oos_ratio, req.oos_date)
     split = None
@@ -226,6 +302,10 @@ def run_backtest(md: MarketData, req: BacktestRequest, store=None) -> dict:
     out["split"] = split
     out["warnings"] = warnings
     out["events"] = sim.events
+    out["intrabar"] = intrabar
+    out["data_quality"] = compact_summary(quality)
+    out["data_status"] = data_status(log, req.symbol, md.resolve_adjustment(req.symbol, req.price_adjustment))
+    out["notes"] = notes_for(prep.profile.asset_class)
     out["log"] = log.entries
     out["timing_ms"] = {"data": (t_data - t0) * 1000, "engine": (t_sim - t_data) * 1000}
     return out

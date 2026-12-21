@@ -5,7 +5,9 @@ import { i18n, useT } from "../../i18n";
 import { api } from "../../lib/api";
 import type { Watchlist } from "../../lib/types";
 import { useApp } from "../../store/app";
+import { useJob } from "../../hooks/useJob";
 import { Button, IconButton, Spinner } from "../ui/Button";
+import { JobProgress } from "../ui/JobProgress";
 import { Label, TextInput } from "../ui/Field";
 import { Badge, EmptyState } from "../ui/Misc";
 import { Dialog } from "../ui/Overlay";
@@ -32,12 +34,19 @@ export function Watchlists() {
     load();
   };
 
+  const job = useJob();
   const refresh = async (w: Watchlist) => {
     setBusy(w.id);
     try {
-      const res = await api.refreshWatchlist(w.id, timeframe);
+      const res = await job.run((id) => api.refreshWatchlist(w.id, timeframe, id));
+      if (!res) {
+        useApp.getState().toast({ kind: "info", title: i18n().t("robust.jobs.cancelled"), body: w.name });
+        return;
+      }
       const ok = res.results.filter((r) => r.ok).length;
       useApp.getState().toast({ kind: ok === res.results.length ? "success" : "error", title: i18n().t("journal.refreshed", { ok, n: res.results.length }), body: w.name });
+    } catch (e) {
+      useApp.getState().toast({ kind: "error", title: w.name, body: (e as Error).message });
     } finally {
       setBusy(null);
     }
@@ -67,9 +76,15 @@ export function Watchlists() {
                   ))}
                 </div>
               </div>
-              <IconButton label={t("journal.refresh")} onClick={() => refresh(w)} disabled={busy === w.id}>
-                {busy === w.id ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />}
-              </IconButton>
+              {busy === w.id && job.running ? (
+                <div className="w-[170px] shrink-0">
+                  <JobProgress job={job} onCancel={job.cancel} />
+                </div>
+              ) : (
+                <IconButton label={t("journal.refresh")} onClick={() => refresh(w)} disabled={busy !== null}>
+                  {busy === w.id ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />}
+                </IconButton>
+              )}
               <IconButton label={t("journal.edit")} onClick={() => setEditing({ id: w.id, name: w.name, symbols: w.symbols.join(", ") })}>
                 <Pencil className="h-3.5 w-3.5" />
               </IconButton>

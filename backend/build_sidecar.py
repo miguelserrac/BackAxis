@@ -48,6 +48,8 @@ def main() -> None:
         "--copy-metadata", "opentelemetry-api",
         "--exclude-module", "mcp.cli",
         "--collect-data", "certifi",
+        # IANA time zones for exchange-clock session filters (Windows has no system tz database).
+        "--collect-data", "tzdata",
         "--collect-all", "curl_cffi",
         "--copy-metadata", "yfinance",
         "--hidden-import", "multiprocessing",

@@ -4,6 +4,7 @@ import { memo } from "react";
 import { useT, type TFn } from "../../i18n";
 import { fmt, toneClass } from "../../lib/format";
 import type { BacktestResult, Metrics } from "../../lib/types";
+import { AssumptionsList } from "./Assumptions";
 
 type Row = [string, string, string?];
 
@@ -134,6 +135,7 @@ function MetricsPanelImpl({ result }: { result: BacktestResult }) {
         ) : (
           <p className="text-[11px] leading-relaxed text-ink-3">{t("metricsPro.noSplit")}</p>
         )}
+        <AssumptionsList result={result} className="mt-4 border-t border-line px-0 pt-3" />
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ been incomplete when it was saved).
 
 from __future__ import annotations
 
+import inspect
 import threading
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
@@ -17,8 +18,9 @@ import pandas as pd
 
 from ..i18n import num, tr
 from ..logbook import RunLog
-from .cache import Store, empty_ohlcv
+from .cache import ADJUSTMENTS, TOTAL_RETURN, Store, empty_ohlcv, storage_key
 from .providers import (
+    CCXT_FALLBACK_EXCHANGES,
     TIMEFRAMES,
     DataError,
     detect_source,
@@ -27,7 +29,9 @@ from .providers import (
     infer_timeframe,
     normalize_symbol,
     parse_csv,
+    supports_adjustment,
 )
+from .retry import NETWORK
 
 Fetcher = Callable[[str, str, datetime, datetime], pd.DataFrame]
 
@@ -69,19 +73,41 @@ class MarketData:
         with self._locks_guard:
             return self._locks.setdefault(key, threading.Lock())
 
+    @staticmethod
+    def resolve_adjustment(symbol: str, adjustment: str | None) -> str | None:
+        """The adjustment mode that applies to ``symbol`` (None when the provider has a single mode)."""
+        if not supports_adjustment(symbol):
+            return None
+        return adjustment if adjustment in ADJUSTMENTS else TOTAL_RETURN
+
+    def cache_key(self, symbol: str, adjustment: str | None = None) -> str:
+        symbol = normalize_symbol(symbol)
+        adj = self.resolve_adjustment(symbol, adjustment)
+        return storage_key(symbol, adj) if adj else symbol
+
+    def _fallbacks(self) -> list[str]:
+        raw = self._settings().get("crypto_fallback_exchanges", CCXT_FALLBACK_EXCHANGES)
+        if isinstance(raw, str):
+            raw = [p for p in raw.replace(";", ",").split(",")]
+        return [str(x).strip().lower() for x in (raw or []) if str(x).strip()]
+
     # ------------------------------------------------------------------ fetching
-    def _fetch(self, symbol: str, timeframe: str, start: datetime, end: datetime, log: RunLog) -> tuple[pd.DataFrame, str]:
+    def _fetch(self, symbol: str, timeframe: str, start: datetime, end: datetime, log: RunLog,
+               adjustment: str | None = None) -> tuple[pd.DataFrame, str]:
         source = detect_source(symbol)
         guard = fetch_guard.get()
         if guard is not None and source != "csv":
             guard(symbol, timeframe)
         if source in self._fetchers:
-            return self._fetchers[source](symbol, timeframe, start, end), source
+            fetcher = self._fetchers[source]
+            if adjustment and "adjustment" in _params(fetcher):
+                return fetcher(symbol, timeframe, start, end, adjustment=adjustment), source
+            return fetcher(symbol, timeframe, start, end), source
         if source == "yfinance":
-            return fetch_yfinance(symbol, timeframe, start, end), "yfinance"
+            return fetch_yfinance(symbol, timeframe, start, end, adjustment=adjustment or TOTAL_RETURN), "yfinance"
         if source == "ccxt":
             exchange = str(self._settings().get("crypto_exchange", "binance"))
-            df, used = fetch_ccxt(symbol, timeframe, start, end, exchange=exchange)
+            df, used = fetch_ccxt(symbol, timeframe, start, end, exchange=exchange, fallbacks=self._fallbacks())
             if used != exchange:
                 log.warn(tr("{exchange} unavailable, data served by {used}", exchange=exchange, used=used))
             return df, f"ccxt:{used}"
@@ -95,9 +121,12 @@ class MarketData:
         end: str | datetime | None = None,
         refresh: bool = False,
         log: RunLog | None = None,
+        adjustment: str | None = None,
     ) -> pd.DataFrame:
         log = log or RunLog()
         symbol = normalize_symbol(symbol)
+        adj = self.resolve_adjustment(symbol, adjustment)
+        key = storage_key(symbol, adj) if adj else symbol
         if timeframe not in TIMEFRAMES:
             raise DataError(tr("Unsupported timeframe '{timeframe}'. Use one of {options}", timeframe=timeframe, options=", ".join(TIMEFRAMES)))
         now = datetime.now(timezone.utc)
@@ -110,8 +139,8 @@ class MarketData:
 
         source = detect_source(symbol)
         bar = TIMEFRAMES[timeframe]
-        with self._lock_for((symbol, timeframe)):
-            meta = self.store.get_meta(symbol, timeframe)
+        with self._lock_for((key, timeframe)):
+            meta = self.store.get_meta(key, timeframe)
             if source == "csv":
                 if meta is None:
                     raise DataError(tr("Imported series {symbol} not found in cache; import the CSV again", symbol=symbol))
@@ -136,8 +165,15 @@ class MarketData:
                     tail_start = _dt(last) if last is not None else cov_e
                     segments.append((min(tail_start, cov_e), end_dt))
 
+            if adj and adj != TOTAL_RETURN:
+                log.info(tr("Price return series (splits only, dividends excluded): {symbol}", symbol=symbol))
             if not segments:
                 log.info(tr("Cache hit: {symbol} {timeframe} served from local SQLite", symbol=symbol, timeframe=timeframe))
+            if segments and meta is not None and NETWORK.is_offline():
+                # Known to be offline: serve the local copy at once instead of waiting on timeouts.
+                log.warn(tr("Local data (offline): {symbol} {timeframe} served from the SQLite cache", symbol=symbol, timeframe=timeframe))
+                log.flag("offline")
+                segments = []
             fetched_any = False
             used_source = meta.source if meta else source
             for seg_start, seg_end in segments:
@@ -148,23 +184,39 @@ class MarketData:
                     )
                 )
                 try:
-                    df_new, used_source = self._fetch(symbol, timeframe, seg_start, seg_end, log)
+                    df_new, used_source = self._fetch(symbol, timeframe, seg_start, seg_end, log, adj)
                 except DataError as exc:
+                    offline = getattr(exc, "offline", False) or NETWORK.is_offline()
                     if meta is not None:
+                        if offline:
+                            log.warn(tr("Local data (offline): {symbol} {timeframe} served from the SQLite cache", symbol=symbol, timeframe=timeframe))
+                            log.flag("offline")
+                            break
                         log.warn(tr("{error}. Using cached data only.", error=exc))
                         continue
+                    if offline:
+                        raise DataError(tr("No connection and no local data for {symbol} ({timeframe})", symbol=symbol, timeframe=timeframe), offline=True) from exc
                     raise
-                n = self.store.upsert_candles(symbol, timeframe, df_new)
+                repairs = getattr(df_new, "attrs", {}).get("repairs") or {}
+                fixed = {k: v for k, v in repairs.items() if k != "rows_in" and v}
+                if fixed:
+                    # Repaired high/low bounds are routine on FX feeds; dropped rows deserve a warning.
+                    serious = any(fixed.get(k) for k in ("duplicates", "missing", "non_positive"))
+                    (log.warn if serious else log.info)(tr("Data cleaning for {symbol}: {details}", symbol=symbol,
+                                                           details=", ".join(f"{k}={v}" for k, v in fixed.items())))
+                n = self.store.upsert_candles(key, timeframe, df_new)
                 log.info(tr("Stored {n} candles in cache", n=num(n)))
+                log.info(tr("Source: {source}", source=used_source))
                 fetched_any = fetched_any or n > 0
                 cov_start = min(_ts(seg_start), meta.coverage_start) if meta else _ts(seg_start)
                 cov_end = max(_ts(seg_end), meta.coverage_end) if meta else _ts(seg_end)
                 if meta is not None and refresh:
                     cov_start, cov_end = _ts(seg_start), _ts(seg_end)
-                self.store.set_meta(symbol, timeframe, used_source, cov_start, cov_end)
-                meta = self.store.get_meta(symbol, timeframe)
+                self.store.set_meta(key, timeframe, used_source, cov_start, cov_end, adj or TOTAL_RETURN)
+                meta = self.store.get_meta(key, timeframe)
 
-            df = self.store.load_candles(symbol, timeframe, _ts(start_dt), _ts(end_dt))
+            log.add_source(symbol, used_source)
+            df = self.store.load_candles(key, timeframe, _ts(start_dt), _ts(end_dt))
         if df.empty:
             raise DataError(
                 tr("No data for {symbol} ({timeframe}) between {start} and {end}",
@@ -174,10 +226,20 @@ class MarketData:
         return df
 
     # -------------------------------------------------------------------- cache
-    def refresh_series(self, symbol: str, timeframe: str, log: RunLog | None = None) -> pd.DataFrame:
-        meta = self.store.get_meta(normalize_symbol(symbol), timeframe)
+    def refresh_series(self, symbol: str, timeframe: str, log: RunLog | None = None,
+                       adjustment: str | None = None) -> pd.DataFrame:
+        """Refreshes a cached series. ``symbol`` may be a cache key (``AAPL#PR``)."""
+        from .cache import split_key
+
+        display, key_adj = split_key(normalize_symbol(symbol))
+        adj = adjustment or key_adj
+        meta = self.store.get_meta(self.cache_key(display, adj), timeframe)
         start = _dt(meta.coverage_start) if meta else None
-        return self.get_candles(symbol, timeframe, start=start, end=None, log=log)
+        return self.get_candles(display, timeframe, start=start, end=None, log=log, adjustment=adj)
+
+    def load_cached(self, symbol: str, timeframe: str) -> pd.DataFrame:
+        """Candles stored under a cache key, without any download."""
+        return self.store.load_candles(normalize_symbol(symbol), timeframe)
 
     def import_csv(self, name: str, content: str, timeframe: str | None = None) -> dict:
         df = parse_csv(content)
@@ -194,6 +256,14 @@ class MarketData:
             "start": df.index[0].isoformat(),
             "end": df.index[-1].isoformat(),
         }
+
+
+def _params(fn) -> set[str]:
+    """Parameter names of an injected fetcher (only called for custom fetchers, so not cached)."""
+    try:
+        return set(inspect.signature(fn).parameters)
+    except (TypeError, ValueError):
+        return set()
 
 
 __all__ = ["MarketData", "DataError", "parse_date", "empty_ohlcv"]

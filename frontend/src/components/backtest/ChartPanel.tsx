@@ -3,6 +3,8 @@ import { AlertTriangle, CandlestickChart, Check, Layers, Maximize2, Minimize2, P
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { BacktestChart, type ChartLabels, type ChartToggles } from "../charts/BacktestChart";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { AssumptionsChip } from "./Assumptions";
 import { Button, IconButton } from "../ui/Button";
 import { Segmented } from "../ui/Field";
 import { Badge, EmptyState, Skeleton } from "../ui/Misc";
@@ -174,6 +176,7 @@ export function ChartPanel({ variant = "inline" }: { variant?: "inline" | "fulls
           <span className="text-[13px] font-semibold text-ink">{t("chart.title")}</span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {result && <AssumptionsChip result={result} />}
           {result && <WarningsChip warnings={result.warnings} />}
           <Segmented size="sm" value={prefs.chartStyle} onChange={(v: SeriesStyle) => prefs.set({ chartStyle: v })}
             options={(["candles", "heikin", "line", "area"] as const).map((s) => ({ value: s, label: tx(`chartPro.styles.${s}`, s) }))} />
@@ -256,6 +259,7 @@ export function ChartPanel({ variant = "inline" }: { variant?: "inline" | "fulls
             animate={{ opacity: 1, clipPath: "inset(0 0% 0 0)" }}
             transition={{ delay: 0.12, duration: 0.7, ease: [0.65, 0, 0.35, 1], opacity: { duration: 0.25, delay: 0.12 } }}
           >
+            <ErrorBoundary scope="chart" compact resetKey={runId}>
             <BacktestChart
               result={result}
               styleKey={`${theme}|${accent}|${lang}`}
@@ -268,6 +272,7 @@ export function ChartPanel({ variant = "inline" }: { variant?: "inline" | "fulls
               showLevels={prefs.showLevels}
               focusTrade={focusTrade}
             />
+            </ErrorBoundary>
           </motion.div>
         )}
         <AnimatePresence>

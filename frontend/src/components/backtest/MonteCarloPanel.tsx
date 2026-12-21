@@ -9,7 +9,9 @@ import { api } from "../../lib/api";
 import { fmt } from "../../lib/format";
 import type { HistBin, MonteCarloResult } from "../../lib/types";
 import { buildRequest, useApp } from "../../store/app";
+import { useJob } from "../../hooks/useJob";
 import { Button } from "../ui/Button";
+import { JobProgress } from "../ui/JobProgress";
 import { NumberInput, Select } from "../ui/Field";
 import { EmptyState, Skeleton } from "../ui/Misc";
 
@@ -52,11 +54,19 @@ export function MonteCarloPanel() {
   const [method, setMethod] = useState("trades_bootstrap");
   const [threshold, setThreshold] = useState(30);
 
+  const job = useJob();
+
   const run = async () => {
     const st = useApp.getState();
     set({ running: true });
     try {
-      const res = await api.monteCarlo(buildRequest(st.config, st.strategies, backtest ? { ...backtest.request } : undefined), iterations, method, threshold);
+      const req = buildRequest(st.config, st.strategies, backtest ? { ...backtest.request } : undefined);
+      const res = await job.run((id) => api.monteCarlo(req, iterations, method, threshold, id));
+      if (!res) {
+        set({ running: false });
+        st.log("backtest", i18n().t("robust.jobs.cancelled"), "warn");
+        return;
+      }
       set({ result: res, running: false, runId: appRun });
       st.log("backtest", res.log);
     } catch (e) {
@@ -107,6 +117,7 @@ export function MonteCarloPanel() {
         <Button size="sm" variant="primary" icon={<Dices className="h-3 w-3" />} loading={running} disabled={!backtest} onClick={run} className="ml-auto">
           {t("mc.run")}
         </Button>
+        {job.running && <JobProgress job={job} onCancel={job.cancel} className="w-full basis-full" />}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {running ? (

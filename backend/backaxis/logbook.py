@@ -13,6 +13,14 @@ logger = logging.getLogger("backaxis")
 class RunLog:
     entries: list[dict] = field(default_factory=list)
     _t0: float = field(default_factory=time.perf_counter)
+    #: Structured facts about the run collected along the way (offline data, sources...).
+    flags: dict = field(default_factory=dict)
+
+    def flag(self, key: str, value=True) -> None:
+        self.flags[key] = value
+
+    def add_source(self, symbol: str, source: str) -> None:
+        self.flags.setdefault("sources", {})[symbol] = source
 
     def _add(self, level: str, msg: str) -> None:
         self.entries.append(

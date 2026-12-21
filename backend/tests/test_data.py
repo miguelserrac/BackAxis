@@ -110,8 +110,10 @@ def test_ccxt_paginates_and_falls_back():
 
     start = datetime(2024, 1, 1, tzinfo=timezone.utc)
     end = datetime(2024, 2, 29, 23, tzinfo=timezone.utc)
-    df, used = fetch_ccxt("BTC/USDT", "1h", start, end, exchange="binance", exchange_factory=factory)
+    df, used = fetch_ccxt("BTC/USDT", "1h", start, end, exchange="binance", exchange_factory=factory,
+                          fallbacks=["okx", "kraken"], sleep=lambda _s: None)
     assert used == "okx"
+    assert made["binance"].calls == 0 and "kraken" not in made  # restricted: no retries, first backup answers
     assert made["okx"].calls >= 2  # more than 1000 hourly bars → paginated
     assert len(df) == int((end - start).total_seconds() // 3600) + 1
     assert df.index.is_unique

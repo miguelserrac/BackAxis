@@ -27,6 +27,7 @@ import pandas as pd
 from .. import indicators as ind
 from .config import EngineConfig
 from .fast import SimulationResult, Trade
+from .intrabar import STOP_FIRST, TARGET_FIRST, IntrabarStats, SubBarResolver, decide
 
 SECONDS_PER_YEAR = 365.25 * 24 * 3600
 
@@ -56,9 +57,11 @@ def simulate_events(
     cfg: EngineConfig,
     short_entries: np.ndarray | None = None,
     short_exits: np.ndarray | None = None,
+    resolver: SubBarResolver | None = None,
 ) -> SimulationResult:
     n = len(df)
     index = df.index
+    stats = IntrabarStats(policy=cfg.intrabar_policy)
     o = df["open"].to_numpy(dtype=np.float64)
     h = df["high"].to_numpy(dtype=np.float64)
     lo = df["low"].to_numpy(dtype=np.float64)
@@ -98,12 +101,16 @@ def simulate_events(
         filt_long &= ok
         filt_short &= ok
     # Session filters apply to the execution bar (i+1), whose timestamp is known in advance.
+    # With a session time zone the weekday/hour rules follow the exchange clock (DST-aware).
     session = np.ones(n, dtype=bool)
+    clock = index
+    if cfg.session_tz and isinstance(index, pd.DatetimeIndex) and n:
+        clock = (index if index.tz is not None else index.tz_localize("UTC")).tz_convert(cfg.session_tz)
     if cfg.weekdays is not None:
-        wd = index.dayofweek.to_numpy()
+        wd = clock.dayofweek.to_numpy()
         session &= np.isin(wd, np.asarray(cfg.weekdays, dtype=int))
     if cfg.hour_start is not None or cfg.hour_end is not None:
-        hr = index.hour.to_numpy()
+        hr = clock.hour.to_numpy()
         hs = 0 if cfg.hour_start is None else int(cfg.hour_start)
         he = 24 if cfg.hour_end is None else int(cfg.hour_end)
         session &= ((hr >= hs) & (hr < he)) if hs <= he else ((hr >= hs) | (hr < he))
@@ -329,12 +336,27 @@ def simulate_events(
             trail_binding = stop is not None and lot.trail is not None and stop == lot.trail and (lot.sl is None or lot.trail != lot.sl)
             stop_reason = "Trailing stop" if trail_binding else ("Break-even" if lot.be_done and stop == lot.sl else "Stop-Loss")
             hit = None
+            stop_after = False  # targets fill first in this bar, then the remainder may stop out
             if stop is not None and not first and (o[i] - stop) * d <= 0:
                 hit = (o[i], stop_reason)
             elif lot.tp is not None and not first and (o[i] - lot.tp) * d >= 0:
                 hit = (o[i], "Take-Profit")
             elif stop is not None and ((lo[i] if d == 1 else h[i]) - stop) * d <= 0:
-                hit = (stop, stop_reason)
+                tp1_pending = lot.tp1 is not None and not lot.tp1_done
+                fav = lot.tp1 if tp1_pending else lot.tp
+                fav_touch = fav is not None and ((h[i] if d == 1 else lo[i]) - fav) * d >= 0
+                if not fav_touch:
+                    hit = (stop, stop_reason)
+                else:
+                    if tp1_pending and not first and (o[i] - fav) * d >= 0:
+                        outcome = TARGET_FIRST  # opened beyond TP1: it filled at the open, before the stop
+                    else:
+                        nxt = int(ts[i + 1]) if i + 1 < n else None
+                        outcome = decide(stats, resolver, int(ts[i]), nxt, stop, fav, d)
+                    if outcome == STOP_FIRST:
+                        hit = (stop, stop_reason)
+                    else:
+                        stop_after = True
             if hit is not None:
                 excursion = (hit[0] / lot.ref - 1.0) * d
                 if hit[1] == "Take-Profit":
@@ -356,6 +378,10 @@ def simulate_events(
                     continue
             if lot.tp is not None and ((h[i] if d == 1 else lo[i]) - lot.tp) * d >= 0:
                 close_lot(lot, lot.qty, lot.tp, i, "Take-Profit")
+                continue
+            if stop_after and lot in lots:
+                lot.mae = min(lot.mae, (stop / lot.ref - 1.0) * d)
+                close_lot(lot, lot.qty, stop, i, stop_reason)
 
         # ----------------------------------------------------------- 3. close
         if i > 0 and lots and (cfg.borrow_rate or cfg.funding_rate):
@@ -464,4 +490,5 @@ def simulate_events(
         trades=trades,
         benchmark=pd.Series(benchmark, index=index, name="benchmark"),
         events=events,
+        intrabar=stats,
     )

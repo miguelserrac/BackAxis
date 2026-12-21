@@ -57,5 +57,21 @@ export function equityToCsv(r: BacktestResult): string {
 }
 
 export function metricsToCsv(r: BacktestResult): string {
-  return ["metric,value", ...Object.entries(r.metrics).map(([k, v]) => `${k},${v ?? ""}`)].join("\n") + "\n";
+  const ib = r.intrabar;
+  const q = r.data_quality;
+  const meta: [string, unknown][] = [
+    ["intrabar_policy", ib?.policy ?? "conservative"],
+    ["intrabar_ambiguous_bars", ib?.ambiguous_bars ?? 0],
+    ["intrabar_stop_first", ib?.stop_first ?? 0],
+    ["intrabar_target_first", ib?.target_first ?? 0],
+    ...(ib?.policy === "sub_timeframe"
+      ? ([["intrabar_sub_timeframe", ib.sub_timeframe ?? ""], ["intrabar_resolved", ib.resolved ?? 0], ["intrabar_unresolved", ib.unresolved ?? 0]] as [string, unknown][])
+      : []),
+    ["price_adjustment", r.data_status?.adjustment ?? "n/a"],
+    ["data_offline", r.data_status?.offline ? "true" : "false"],
+    ["data_quality", q?.severity ?? "ok"],
+    ...Object.entries(q?.issues ?? {}).map(([k, v]) => [`data_${k}`, v] as [string, unknown]),
+    ...((r.notes ?? []).map((n) => ["note", n]) as [string, unknown][]),
+  ];
+  return ["metric,value", ...Object.entries(r.metrics).map(([k, v]) => `${k},${v ?? ""}`), ...meta.map(([k, v]) => `${k},${v ?? ""}`)].join("\n") + "\n";
 }

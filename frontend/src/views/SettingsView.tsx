@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Check, Download, ExternalLink, Info, Keyboard, LayoutTemplate, Pipette, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
+import { Check, Download, ExternalLink, FileArchive, Info, Keyboard, LayoutTemplate, Pipette, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { applyPreset } from "../components/layout/SidePanel";
@@ -14,7 +14,7 @@ import { api } from "../lib/api";
 import { ACCENT_ORDER, ACCENTS, resolveAccent, useAppearance, type AccentId } from "../lib/appearance";
 import { fmt } from "../lib/format";
 import { PRESETS } from "../lib/presets";
-import { isTauri, openExternal, saveTextFile } from "../lib/tauri";
+import { engineLogDir, isTauri, openExternal, saveBinaryFile, saveTextFile } from "../lib/tauri";
 import { installedVersion } from "../lib/updater";
 import type { Settings } from "../lib/types";
 import { useApp, type ThemeMode } from "../store/app";
@@ -225,7 +225,7 @@ function BackupCard() {
     }
   };
   return (
-    <Card title={<><Download className="h-4 w-4 text-ink-3" /> {t("prefs.backup")}</>} className="h-full">
+    <Card title={<><Download className="h-4 w-4 text-ink-3" /> {t("prefs.backup")}</>} className="shrink-0">
       <div className="p-4">
         <p className="mb-3 text-[11px] text-ink-3">{t("prefs.backupHint")}</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -236,6 +236,72 @@ function BackupCard() {
             <Switch checked={replace} onChange={setReplace} label={t("prefs.replace")} /> {t("prefs.replace")}
           </label>
         </div>
+      </div>
+    </Card>
+  );
+}
+
+/** Comma separated list, committed on blur so separators can be typed freely. */
+function ListInput({ value, onChange, placeholder }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string }) {
+  const [text, setText] = useState(value.join(", "));
+  useEffect(() => setText(value.join(", ")), [value]);
+  const commit = () => onChange(text.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean));
+  return (
+    <TextInput value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} placeholder={placeholder} className="num w-full" />
+  );
+}
+
+/** Sanitized diagnostics bundle (.zip) with recent engine/app logs and an environment summary. */
+function DiagnosticsCard() {
+  const { t } = useT();
+  const engine = useApp((s) => s.engine);
+  const [busy, setBusy] = useState(false);
+  const [logDir, setLogDir] = useState<string | null>(null);
+  const [schema, setSchema] = useState<number | null>(null);
+  useEffect(() => {
+    void engineLogDir().then(setLogDir);
+    if (engine === "online")
+      api
+        .diagnosticsEnvironment()
+        .then((env) => {
+          const db = env.database as { schema_version?: number } | undefined;
+          setSchema(db?.schema_version ?? null);
+          if (!isTauri() && typeof env.log_dir === "string") setLogDir(env.log_dir);
+        })
+        .catch(() => undefined);
+  }, [engine]);
+  const exportZip = async () => {
+    setBusy(true);
+    try {
+      const data = await api.diagnosticsBundle();
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const path = await saveBinaryFile(`BackAxis_diagnostics_${stamp}.zip`, data, "application/zip", t("robust.diagnostics.export"));
+      if (path) useApp.getState().toast({ kind: "success", title: i18n().t("robust.diagnostics.exported"), body: path });
+    } catch (e) {
+      useApp.getState().toast({ kind: "error", title: i18n().t("robust.diagnostics.failed"), body: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="shrink-0" title={<><FileArchive className="h-4 w-4 text-ink-3" /> {t("robust.diagnostics.title")}</>}>
+      <div className="space-y-3 p-4">
+        <p className="text-[11px] leading-relaxed text-ink-3">{t("robust.diagnostics.intro")}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" icon={<FileArchive className="h-3 w-3" />} loading={busy} disabled={engine !== "online"} onClick={exportZip}>
+            {t("robust.diagnostics.export")}
+          </Button>
+          {schema !== null && <span className="num ml-auto text-[11px] text-ink-3">{t("robust.diagnostics.schema", { v: schema })}</span>}
+        </div>
+        {logDir && (
+          <div className="text-[11px]">
+            <span className="text-ink-3">{t("robust.diagnostics.logDir")}: </span>
+            <span className="num break-all text-ink-2" data-selectable>
+              {logDir}
+            </span>
+          </div>
+        )}
+        <p className="text-[10.5px] leading-relaxed text-ink-3">{t("robust.diagnostics.privacy")}</p>
       </div>
     </Card>
   );
@@ -362,6 +428,10 @@ export function SettingsView() {
                   <Label hint={t("settings.exchangeHint")}>{t("settings.exchange")}</Label>
                   <Select value={draft.crypto_exchange} onChange={(v) => set("crypto_exchange", v)} options={EXCHANGES} />
                 </div>
+                <div>
+                  <Label hint={t("robust.settings.fallbackHint")}>{t("robust.settings.fallbackExchanges")}</Label>
+                  <ListInput value={draft.crypto_fallback_exchanges ?? []} onChange={(v) => set("crypto_fallback_exchanges", v)} placeholder="kraken, coinbase, okx" />
+                </div>
                 <div className="flex flex-wrap gap-2 border-t border-line pt-4">
                   <Button variant="primary" icon={<Save className="h-3.5 w-3.5" />} onClick={() => save(true)}>{t("settings.saveApply")}</Button>
                   <Button onClick={() => save(false)}>{t("settings.saveOnly")}</Button>
@@ -373,7 +443,7 @@ export function SettingsView() {
         </motion.div>
 
         <motion.div {...item(4)} className="flex flex-col gap-2.5">
-          <Card title={<><Keyboard className="h-4 w-4 text-ink-3" /> {t("settings.shortcuts")}</>}
+          <Card className="shrink-0" title={<><Keyboard className="h-4 w-4 text-ink-3" /> {t("settings.shortcuts")}</>}
             actions={<Button size="sm" variant="ghost" onClick={() => useApp.getState().setShortcutsOpen(true)}>{t("journal.edit")}</Button>}>
             <div className="divide-y divide-line/70 px-4 py-2">
               {(Object.keys(DEFAULT_HOTKEYS) as (keyof typeof DEFAULT_HOTKEYS)[]).map((k) => (
@@ -389,7 +459,8 @@ export function SettingsView() {
             </div>
           </Card>
           <BackupCard />
-          <Card title={<><Trash2 className="h-4 w-4 text-ink-3" /> {t("settings.storage")}</>}>
+          <DiagnosticsCard />
+          <Card className="shrink-0" title={<><Trash2 className="h-4 w-4 text-ink-3" /> {t("settings.storage")}</>}>
             <div className="px-4">
               <Row title={t("settings.cache")} hint={t("settings.cacheHint")}>
                 <Button variant="danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={clear}>{t("settings.clearCache")}</Button>

@@ -4,6 +4,7 @@
  * using the active accent color for the strategy curve.
  */
 import { i18n } from "../i18n";
+import { assumptionRows, noteTexts } from "./assumptions";
 import { resolveAccent, useAppearance } from "./appearance";
 import { fmt } from "./format";
 import type { BacktestResult } from "./types";
@@ -49,7 +50,10 @@ function lineChart(series: { values: number[]; color: string; dash?: boolean; fi
 }
 
 export function buildTearsheet(r: BacktestResult): string {
-  const { t, tx, arr, strategyName, param, option, lang } = i18n();
+  const tr = i18n();
+  const { t, tx, arr, strategyName, param, option, lang } = tr;
+  const assumptions = assumptionRows(r, tr);
+  const notes = noteTexts(r.notes, tr);
   const ap = useAppearance.getState();
   const accent = resolveAccent(ap.accent, ap.custom, "light"); // reports are always printed on white
   const m = r.metrics;
@@ -100,6 +104,9 @@ export function buildTearsheet(r: BacktestResult): string {
 
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${esc(req.symbol)} · ${esc(name)} · BackAxis</title>
 <meta name="author" content="BackAxis">
+<meta name="backaxis:intrabar-policy" content="${esc(r.intrabar?.policy ?? "conservative")}">
+<meta name="backaxis:ambiguous-bars" content="${esc(r.intrabar?.ambiguous_bars ?? 0)}">
+<meta name="backaxis:price-adjustment" content="${esc(r.data_status?.adjustment ?? "n/a")}">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f4f5;color:#111113;font:12px/1.45 "Inter","Segoe UI",system-ui,sans-serif}
 .page{max-width:900px;margin:24px auto;background:#fff;border:1px solid #e4e4e7;padding:40px 44px}
@@ -130,6 +137,9 @@ ${lineChart([{ values: r.drawdown, color: "#b83a32", fill: true }], r.candles.t,
 <div><h2>${esc(t("report.parameters"))}</h2><table class="kv"><tr><td>${esc(t("common.strategy"))}</td><td>${esc(name)}</td></tr>${params.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>
 <div><h2>${esc(t("report.risk"))}</h2><table class="kv">${rules.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>
 </div>
+<h2>${esc(t("robust.assumptions"))}</h2>
+<table class="kv">${assumptions.map(([k, v]) => `<tr><td>${esc(k)}</td><td style="font-family:inherit">${esc(v)}</td></tr>`).join("")}</table>
+${notes.map((n) => `<p class="sub" style="margin-top:10px;font-size:10.5px"><b>${esc(n.title)}.</b> ${esc(n.body)}</p>`).join("")}
 <h2>${esc(t("report.monthly"))}</h2>
 <table><tr><th>${esc(t("tearsheet.year"))}</th>${months.map((mm) => `<th>${esc(mm)}</th>`).join("")}<th>${esc(t("tearsheet.total"))}</th></tr>${monthly}</table>
 <h2>${esc(t("report.trades"))} (${r.trades.length})</h2>

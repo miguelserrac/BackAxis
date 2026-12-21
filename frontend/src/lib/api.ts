@@ -20,6 +20,8 @@ import type {
   CachedSeries,
   CompareResult,
   GridAxis,
+  JobStatus,
+  QualityReport,
   OptimizeResult,
   SavedBacktest,
   Settings,
@@ -30,16 +32,29 @@ import type {
 let basePromise: Promise<string> | null = null;
 const base = () => (basePromise ??= getBackendUrl());
 
+/** Forget the cached engine URL (the shell restarted the engine, possibly on another port). */
+export function resetBackendUrl(url?: string) {
+  basePromise = url ? Promise.resolve(url) : null;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    /** The run was cancelled on request (HTTP 409 from a job endpoint). */
+    public cancelled = false,
+    /** The provider was unreachable and no local data could be used. */
+    public offline = false,
   ) {
     super(message);
   }
 }
 
-async function request<T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+/** Short random id for a long-running job (sent as ?job_id=, used to cancel it). */
+export const newJobId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const withJob = (path: string, jobId?: string) => (jobId ? `${path}${path.includes("?") ? "&" : "?"}job_id=${encodeURIComponent(jobId)}` : path);
+
+async function request<T>(path: string, init?: RequestInit & { timeoutMs?: number; raw?: boolean }): Promise<T> {
   const url = (await base()) + path;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), init?.timeoutMs ?? 180_000);
@@ -52,8 +67,12 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
     });
     if (!res.ok) {
       let detail = res.statusText;
+      let cancelled = false;
+      let offline = false;
       try {
         const body = await res.json();
+        cancelled = body.cancelled === true;
+        offline = body.offline === true;
         detail =
           typeof body.detail === "string"
             ? body.detail
@@ -65,8 +84,9 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
       } catch {
         /* non-JSON error */
       }
-      throw new ApiError(detail, res.status);
+      throw new ApiError(detail, res.status, cancelled, offline);
     }
+    if (init?.raw) return (await res.arrayBuffer()) as T;
     return (await res.json()) as T;
   } catch (err) {
     if (err instanceof ApiError) throw err;
@@ -89,7 +109,7 @@ const notifying = <T>(p: Promise<T>, ...topics: DataTopic[]): Promise<T> =>
 export const api = {
   baseUrl: base,
   health: () =>
-    request<{ status: string; version: string; uptime_s: number; db_path: string; python: string }>("/api/health", {
+    request<{ status: string; version: string; uptime_s: number; db_path: string; python: string; schema_version?: number; offline?: boolean }>("/api/health", {
       timeoutMs: 2500,
     }),
   strategies: () => request<StrategyInfo[]>("/api/strategies"),
@@ -98,10 +118,11 @@ export const api = {
   backtest: (req: BacktestRequest) => notifying(post<BacktestResult>("/api/backtest", req), "cache"),
   run: (ref: string) => request<BacktestResult>(`/api/runs/${encodeURIComponent(ref)}`, { timeoutMs: 20_000 }),
   compare: (runs: BacktestRequest[]) => post<CompareResult>("/api/compare", { runs }),
-  optimize: (base: BacktestRequest, x: GridAxis, y: GridAxis | null, metric: string) =>
-    post<OptimizeResult>("/api/optimize", { base, x, y, metric }),
-  cache: () => request<{ series: CachedSeries[]; db_size_bytes: number; db_path: string }>("/api/cache"),
-  refreshSeries: (symbol: string, timeframe: string) => notifying(post<{ rows: number }>("/api/cache/refresh", { symbol, timeframe }), "cache"),
+  optimize: (base: BacktestRequest, x: GridAxis, y: GridAxis | null, metric: string, jobId?: string) =>
+    request<OptimizeResult>(withJob("/api/optimize", jobId), { method: "POST", body: JSON.stringify({ base, x, y, metric }), timeoutMs: 1_800_000 }),
+  cache: () => request<{ series: CachedSeries[]; db_size_bytes: number; db_path: string; schema_version?: number; offline?: boolean }>("/api/cache"),
+  refreshSeries: (symbol: string, timeframe: string) =>
+    notifying(post<{ rows: number; offline?: boolean }>("/api/cache/refresh", { symbol, timeframe }), "cache"),
   deleteSeries: (symbol: string, timeframe?: string) =>
     notifying(
       request<{ deleted_rows: number }>(
@@ -124,10 +145,27 @@ export const api = {
     notifying(post<{ id: number }>("/api/backtests", { name, request: req, summary, tags, notes, curve }), "snapshots"),
   updateBacktest: (id: number, patch: { name?: string; tags?: string[]; notes?: string }) =>
     notifying(request<{ ok: boolean }>(`/api/backtests/${id}`, { method: "PATCH", body: JSON.stringify(patch) }), "snapshots"),
-  walkForward: (base: BacktestRequest, x: GridAxis, y: GridAxis | null, metric: string, folds: number, train_ratio: number, mode: "rolling" | "anchored") =>
-    post<WalkForwardResult>("/api/walkforward", { base, x, y, metric, folds, train_ratio, mode }),
-  monteCarlo: (base: BacktestRequest, iterations: number, method: string, ruin_threshold_pct: number) =>
-    post<MonteCarloResult>("/api/montecarlo", { base, iterations, method, ruin_threshold_pct }),
+  walkForward: (base: BacktestRequest, x: GridAxis, y: GridAxis | null, metric: string, folds: number, train_ratio: number, mode: "rolling" | "anchored", jobId?: string) =>
+    request<WalkForwardResult>(withJob("/api/walkforward", jobId), {
+      method: "POST",
+      body: JSON.stringify({ base, x, y, metric, folds, train_ratio, mode }),
+      timeoutMs: 1_800_000,
+    }),
+  monteCarlo: (base: BacktestRequest, iterations: number, method: string, ruin_threshold_pct: number, jobId?: string) =>
+    request<MonteCarloResult>(withJob("/api/montecarlo", jobId), {
+      method: "POST",
+      body: JSON.stringify({ base, iterations, method, ruin_threshold_pct }),
+      timeoutMs: 600_000,
+    }),
+  job: (id: string) => request<JobStatus>(`/api/jobs/${encodeURIComponent(id)}`, { timeoutMs: 5000 }),
+  cancelJob: (id: string) => post<JobStatus>(`/api/jobs/${encodeURIComponent(id)}/cancel`, {}),
+  quality: (key: string, timeframe: string, badTickSigma?: number) =>
+    request<QualityReport>(
+      `/api/cache/quality?symbol=${encodeURIComponent(key)}&timeframe=${timeframe}${badTickSigma ? `&bad_tick_sigma=${badTickSigma}` : ""}`,
+      { timeoutMs: 30_000 },
+    ),
+  diagnosticsBundle: () => request<ArrayBuffer>("/api/diagnostics/bundle", { raw: true, timeoutMs: 60_000 }),
+  diagnosticsEnvironment: () => request<Record<string, unknown>>("/api/diagnostics/environment", { timeoutMs: 10_000 }),
   portfolio: (req: PortfolioRequest) => post<PortfolioResult>("/api/portfolio", req),
   indicators: (symbol: string, timeframe: string, start: string | null, end: string | null, items: { type: string; params?: Record<string, unknown> }[]) =>
     post<IndicatorsResult>("/api/indicators", { symbol, timeframe, start, end, items }),
@@ -148,9 +186,12 @@ export const api = {
       "watchlists",
     ),
   deleteWatchlist: (id: number) => notifying(request<{ ok: boolean }>(`/api/watchlists/${id}`, { method: "DELETE" }), "watchlists"),
-  refreshWatchlist: (id: number, timeframe: string) =>
+  refreshWatchlist: (id: number, timeframe: string, jobId?: string) =>
     notifying(
-      post<{ results: { symbol: string; ok: boolean; rows?: number; error?: string }[] }>(`/api/watchlists/${id}/refresh?timeframe=${timeframe}`, {}),
+      request<{ results: { symbol: string; ok: boolean; rows?: number; error?: string }[]; offline?: boolean }>(
+        withJob(`/api/watchlists/${id}/refresh?timeframe=${timeframe}`, jobId),
+        { method: "POST", body: "{}", timeoutMs: 900_000 },
+      ),
       "cache",
     ),
   backup: () => request<Record<string, unknown>>("/api/backup"),

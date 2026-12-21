@@ -75,6 +75,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--host", default="127.0.0.1", help="Loopback address to listen on (127.0.0.1, localhost or ::1)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("BACKAXIS_PORT", "8765")))
     parser.add_argument("--data-dir", default=None, help="Directory for backaxis_cache.db")
+    parser.add_argument("--log-dir", default=None, help="Directory for the rotating backend.log (default: <data dir>/logs)")
     parser.add_argument("--parent-pid", type=int, default=0)
     parser.add_argument("--log-level", default="info")
     parser.add_argument("--mcp", action="store_true", help="Serve the MCP tools over stdio instead of starting the HTTP engine")
@@ -83,14 +84,20 @@ def main(argv: list[str] | None = None) -> None:
     if args.host not in LOOPBACK:
         parser.error(f"--host must be a loopback address ({', '.join(LOOPBACK)}); the engine is never exposed to the network")
 
-    # stdout carries the protocol in --mcp mode, so logs always go to stderr there.
-    logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                        stream=sys.stderr if args.mcp else None)
-
     from .config import set_data_dir
 
     if args.data_dir:
         set_data_dir(args.data_dir)
+
+    # Rotating backend.log + stderr. stdout carries the protocol in --mcp mode, so the
+    # stream handler always writes to stderr (the desktop shell captures it).
+    from .diagnostics import setup_logging
+
+    try:
+        setup_logging(args.log_dir, args.log_level, stream=sys.stderr)
+    except Exception as exc:  # never block the engine on logging
+        logging.basicConfig(level=args.log_level.upper(), stream=sys.stderr)
+        logging.getLogger("backaxis").warning("Rotating log unavailable: %s", exc)
     if args.parent_pid:
         _watch_parent(args.parent_pid)
 
@@ -104,7 +111,7 @@ def main(argv: list[str] | None = None) -> None:
 
     from .api import create_app
 
-    app = create_app(port=args.port)
+    app = create_app(port=args.port, log_dir=args.log_dir)
     print(f"BACKAXIS_ENGINE_READY http://{args.host}:{args.port}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level, access_log=False, log_config=None)
 

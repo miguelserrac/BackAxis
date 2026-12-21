@@ -5,6 +5,7 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { useT } from "../../i18n";
 import { fmt } from "../../lib/format";
 import type { BacktestResult, GroupStat } from "../../lib/types";
+import { AssumptionsList } from "./Assumptions";
 
 /** Very sober tint: alpha grows with magnitude, capped low so text stays primary. */
 function tint(v: number | null, scale: number) {
@@ -165,6 +166,7 @@ function TearsheetImpl({ result }: { result: BacktestResult }) {
         <RollingChart title={t("tearsheet.sharpe")} data={rolling} dataKey="sharpe" refLine={0} />
         <RollingChart title={`${t("tearsheet.beta")} ${vs}`} data={rolling} dataKey="beta" refLine={1} />
         <RollingChart title={`${t("tearsheet.corr")} ${vs}`} data={rolling} dataKey="corr" refLine={0} />
+        <AssumptionsList result={result} className="border-t border-line px-0 pt-3" />
       </div>
     </div>
   );

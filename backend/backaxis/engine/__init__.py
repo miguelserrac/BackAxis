@@ -15,8 +15,10 @@ import pandas as pd
 from .config import EngineConfig
 from .events import simulate_events
 from .fast import SimulationResult, Trade, simulate_fast
+from .intrabar import POLICIES, SUB_TIMEFRAME, IntrabarStats, SubBarResolver
 
-__all__ = ["EngineConfig", "SimulationResult", "Trade", "simulate", "simulate_fast", "simulate_events"]
+__all__ = ["EngineConfig", "SimulationResult", "Trade", "simulate", "simulate_fast", "simulate_events",
+           "IntrabarStats", "SubBarResolver", "POLICIES", "SUB_TIMEFRAME"]
 
 
 def simulate(
@@ -27,9 +29,11 @@ def simulate(
     short_entries: pd.Series | np.ndarray | None = None,
     short_exits: pd.Series | np.ndarray | None = None,
     force_events: bool = False,
+    resolver: SubBarResolver | None = None,
 ) -> SimulationResult:
+    """``resolver`` supplies lower-timeframe bars for ``intrabar_policy="sub_timeframe"``."""
     if force_events or cfg.needs_event_engine():
         return simulate_events(df, np.asarray(entries), np.asarray(exits), cfg,
                                None if short_entries is None else np.asarray(short_entries),
-                               None if short_exits is None else np.asarray(short_exits))
-    return simulate_fast(df, pd.Series(np.asarray(entries)), pd.Series(np.asarray(exits)), cfg)
+                               None if short_exits is None else np.asarray(short_exits), resolver=resolver)
+    return simulate_fast(df, pd.Series(np.asarray(entries)), pd.Series(np.asarray(exits)), cfg, resolver=resolver)

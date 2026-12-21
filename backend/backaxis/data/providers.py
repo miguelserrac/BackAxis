@@ -17,7 +17,8 @@ import numpy as np
 import pandas as pd
 
 from ..i18n import tr
-from .cache import empty_ohlcv, to_unix
+from .cache import PRICE_RETURN, TOTAL_RETURN, empty_ohlcv, to_unix
+from .retry import OfflineError, is_offline_error, with_retries
 
 TIMEFRAMES: dict[str, int] = {
     "15m": 15 * 60,
@@ -31,13 +32,26 @@ TIMEFRAMES: dict[str, int] = {
 YF_MAX_LOOKBACK_DAYS = {"15m": 59, "1h": 729, "4h": 729}
 
 CCXT_TIMEFRAMES = {"15m": "15m", "1h": "1h", "4h": "4h", "1d": "1d", "1wk": "1w"}
-CCXT_FALLBACK_EXCHANGES = ["binance", "okx", "kucoin", "kraken", "bybit"]
+#: Default backup exchanges tried, in order, when the preferred one fails for a pair
+#: (network error, regional restriction, symbol not listed). Configurable in Settings.
+CCXT_FALLBACK_EXCHANGES = ["kraken", "coinbase", "okx", "kucoin", "bybit", "binance"]
 
 OHLCV = ["open", "high", "low", "close", "volume"]
 
 
 class DataError(RuntimeError):
     """Raised when market data cannot be obtained."""
+
+    def __init__(self, message: str = "", offline: bool = False) -> None:
+        super().__init__(message)
+        self.offline = offline
+
+
+def supports_adjustment(symbol: str) -> bool:
+    """True when the provider distinguishes total return from price return for the symbol."""
+    from ..assets import classify
+
+    return detect_source(symbol) == "yfinance" and classify(symbol) in ("equity", "index", "future")
 
 
 def detect_source(symbol: str) -> str:
@@ -61,20 +75,34 @@ def _to_utc(dt: datetime) -> datetime:
 
 
 def _clean(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalizes a provider frame; the repairs made are recorded in ``df.attrs["repairs"]``."""
     if df is None or df.empty:
         return empty_ohlcv()
     df = df[OHLCV].astype(float)
+    n0 = len(df)
+    dups = int(df.index.duplicated(keep="last").sum())
     df = df[~df.index.duplicated(keep="last")].sort_index()
+    n1 = len(df)
     df = df.dropna(subset=["open", "high", "low", "close"])
+    missing = n1 - len(df)
+    n2 = len(df)
     df = df[(df["close"] > 0) & (df["open"] > 0)]
+    non_positive = n2 - len(df)
     # Repair inconsistent bars (some feeds report high < open, etc.)
-    df["high"] = df[["open", "high", "close"]].max(axis=1)
-    df["low"] = df[["open", "low", "close"]].min(axis=1)
+    hi = df[["open", "high", "close"]].max(axis=1)
+    lo = df[["open", "low", "close"]].min(axis=1)
+    repaired = int(((hi != df["high"]) | (lo != df["low"])).sum())
+    df = df.assign(high=hi, low=lo)
+    df.attrs["repairs"] = {"rows_in": n0, "duplicates": dups, "missing": missing, "non_positive": non_positive,
+                           "ohlc_repaired": repaired}
     return df
 
 
 # --------------------------------------------------------------------------- yfinance
-def fetch_yfinance(symbol: str, timeframe: str, start: datetime, end: datetime) -> pd.DataFrame:
+def fetch_yfinance(symbol: str, timeframe: str, start: datetime, end: datetime,
+                   adjustment: str = TOTAL_RETURN, sleep=None) -> pd.DataFrame:
+    """Yahoo Finance candles. ``total_return`` adjusts for splits and dividends;
+    ``price_return`` is adjusted for splits only (dividends are not reinvested)."""
     import yfinance as yf  # imported lazily: heavy module
 
     start, end = _to_utc(start), _to_utc(end)
@@ -85,20 +113,31 @@ def fetch_yfinance(symbol: str, timeframe: str, start: datetime, end: datetime) 
         if start >= end:
             return empty_ohlcv()
     interval = "1h" if timeframe == "4h" else timeframe
-    try:
-        raw = yf.Ticker(symbol).history(
+    adjusted = adjustment != PRICE_RETURN
+
+    def call():
+        return yf.Ticker(symbol).history(
             start=start.strftime("%Y-%m-%d") if timeframe in ("1d", "1wk") else start,
             end=(end + timedelta(days=1)).strftime("%Y-%m-%d") if timeframe in ("1d", "1wk") else end,
             interval=interval,
-            auto_adjust=True,
+            auto_adjust=adjusted,
             actions=False,
             raise_errors=True,
+            timeout=15,
         )
+
+    try:
+        raw = with_retries(call, **({"sleep": sleep} if sleep else {}))
+    except OfflineError as exc:
+        raise DataError(tr("No connection: {error}", error=exc), offline=True) from exc
     except Exception as exc:  # network errors, delisted tickers, rate limits...
-        raise DataError(tr("Yahoo Finance request failed for {symbol}: {error}", symbol=symbol, error=exc)) from exc
+        raise DataError(tr("Yahoo Finance request failed for {symbol}: {error}", symbol=symbol, error=exc),
+                        offline=is_offline_error(exc)) from exc
     if raw is None or raw.empty:
         return empty_ohlcv()
     raw = raw.rename(columns=str.lower)
+    if not adjusted and "adj close" in raw:
+        raw = raw.drop(columns=["adj close"])
     if "volume" not in raw:
         raw["volume"] = 0.0
     idx = pd.DatetimeIndex(raw.index)
@@ -140,18 +179,25 @@ def fetch_ccxt(
     end: datetime,
     exchange: str = "binance",
     exchange_factory=None,
+    fallbacks: list[str] | None = None,
+    sleep=None,
 ) -> tuple[pd.DataFrame, str]:
     """Download OHLCV from a ccxt exchange, paginating until ``end``.
 
-    Falls back to other major exchanges when the preferred one is unreachable
-    (for example, geo-restricted). Returns the data and the exchange used.
+    Every page is retried with exponential backoff and jitter on rate limits and
+    timeouts. When the preferred exchange still fails for the pair (network error,
+    regional restriction, symbol not listed), the backup exchanges are tried in
+    order. Returns the data and the exchange that answered.
     """
     factory = exchange_factory or _make_exchange
     tf = CCXT_TIMEFRAMES[timeframe]
     start_ms = int(_to_utc(start).timestamp() * 1000)
     end_ms = int(_to_utc(end).timestamp() * 1000)
-    candidates = [exchange] + [e for e in CCXT_FALLBACK_EXCHANGES if e != exchange]
+    backups = CCXT_FALLBACK_EXCHANGES if fallbacks is None else fallbacks
+    candidates = list(dict.fromkeys([exchange] + [str(e).strip().lower() for e in backups if str(e).strip()]))
     errors: list[str] = []
+    retry_kw = {"sleep": sleep} if sleep else {}
+    offline = False
     for name in candidates:
         try:
             ex = factory(name)
@@ -161,7 +207,7 @@ def fetch_ccxt(
             guard = 0
             while since <= end_ms and guard < 2000:
                 guard += 1
-                batch = ex.fetch_ohlcv(symbol, tf, since=since, limit=1000)
+                batch = with_retries(lambda: ex.fetch_ohlcv(symbol, tf, since=since, limit=1000), **retry_kw)
                 if not batch:
                     break
                 rows.extend(batch)
@@ -180,12 +226,19 @@ def fetch_ccxt(
             return _clean(df), name
         except DataError:
             raise
+        except OfflineError as exc:
+            errors.append(f"{name}: offline")
+            offline = True
+            break  # no connectivity at all: the backups would fail the same way
         except Exception as exc:
             msg = str(exc)
             errors.append(f"{name}: {type(exc).__name__} {msg[:160]}")
-            # Symbol simply not listed: try the next exchange as well.
+            if is_offline_error(exc):
+                offline = True
+                break
+            # Symbol simply not listed or regional restriction: try the next exchange as well.
             continue
-    raise DataError(tr("Crypto data unavailable. {details}", details=" | ".join(errors)))
+    raise DataError(tr("Crypto data unavailable. {details}", details=" | ".join(errors)), offline=offline)
 
 
 # --------------------------------------------------------------------------- CSV

@@ -56,3 +56,13 @@ def fake_fetcher() -> FakeFetcher:
 @pytest.fixture
 def market_data(store, fake_fetcher) -> MarketData:
     return MarketData(store, fetchers={"yfinance": fake_fetcher, "ccxt": fake_fetcher})
+
+
+@pytest.fixture(autouse=True)
+def _network_online():
+    """The offline circuit breaker is process-wide: every test starts online."""
+    from backaxis.data.retry import NETWORK
+
+    NETWORK.mark_online()
+    yield
+    NETWORK.mark_online()

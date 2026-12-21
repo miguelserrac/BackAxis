@@ -340,6 +340,14 @@ export function SidePanel() {
             <Row label={t("risk.atrPeriod")}>
               <NumberInput value={c.atrPeriod} onChange={(v) => set({ atrPeriod: v })} min={2} max={200} step={1} integer className="w-[70px]" />
             </Row>
+            <div title={t("robust.intrabar.hint")}>
+              <Label hint={t(`robust.intrabar.policyHints.${c.intrabarPolicy}`)}>{t("robust.intrabar.label")}</Label>
+              <Select
+                value={c.intrabarPolicy}
+                onChange={(v) => set({ intrabarPolicy: v })}
+                options={(["conservative", "optimistic", "sub_timeframe"] as const).map((p) => ({ value: p, label: t(`robust.intrabar.policies.${p}`) }))}
+              />
+            </div>
           </Accordion>
 
           <Accordion id="costs" title={t("risk.costs")} icon={<Coins className="h-3.5 w-3.5" />}>
@@ -421,6 +429,12 @@ export function SidePanel() {
                 <NumberInput value={c.hourEnd} onChange={(v) => set({ hourEnd: v })} min={1} max={24} integer disabled={!c.hoursEnabled} className="w-[46px]" />
               </div>
             </div>
+            {(c.hoursEnabled || c.weekdays.length < 7) && (
+              <Row label={t("robust.session.label")} hint={profile?.timezone && c.sessionTimezone === "exchange" ? profile.timezone : undefined}>
+                <Segmented size="sm" value={c.sessionTimezone} onChange={(v) => set({ sessionTimezone: v })}
+                  options={(["utc", "exchange"] as const).map((m) => ({ value: m, label: t(`robust.session.modes.${m}`) }))} />
+              </Row>
+            )}
             <Row label={t("risk.cooldown")}>
               <NumberInput value={c.cooldownBars} onChange={(v) => set({ cooldownBars: v })} min={0} max={10000} integer suffix={t("risk.bars")} className="w-[108px]" />
             </Row>
@@ -467,6 +481,12 @@ export function SidePanel() {
             <div>
               <Label hint={t("risk.benchmarkHint")}>{t("risk.benchmark")}</Label>
               <TextInput value={c.benchmark} placeholder={profile?.benchmark ?? "SPY"} onChange={(e) => set({ benchmark: e.target.value.toUpperCase() })} className="num w-full" />
+            </div>
+            <div title={t("robust.adjustment.hint")}>
+              <Row label={t("robust.adjustment.label")}>
+                <Segmented size="sm" value={c.priceAdjustment} onChange={(v) => set({ priceAdjustment: v })}
+                  options={(["total_return", "price_return"] as const).map((m) => ({ value: m, label: t(`robust.adjustment.modes.${m}`) }))} />
+              </Row>
             </div>
             <Row label={t("risk.annualization")}>
               <Segmented size="sm" value={c.annualization} onChange={(v) => set({ annualization: v })} options={(["auto", "observed"] as const).map((m) => ({ value: m, label: t(`risk.annualizationModes.${m}`) }))} />

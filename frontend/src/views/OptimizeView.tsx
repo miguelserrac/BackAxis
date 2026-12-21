@@ -13,6 +13,8 @@ import { fmt } from "../lib/format";
 import type { CellMetrics, GridAxis, OptimizeCell, OptimizeResult, WalkForwardResult } from "../lib/types";
 import { buildRequest, useApp } from "../store/app";
 import { PopOutButton } from "../components/windows/PopOutButton";
+import { JobProgress } from "../components/ui/JobProgress";
+import { useJob } from "../hooks/useJob";
 
 const METRICS: { value: keyof CellMetrics; f: (v: number | null) => string; diverging: boolean }[] = [
   { value: "sharpe", f: (v) => fmt.num(v), diverging: true },
@@ -185,6 +187,13 @@ export function OptimizeView() {
   const metricDef = METRICS.find((m) => m.value === metric)!;
   const metricLabel = (k: string) => tx(`optimize.metricLabels.${k}`, k);
   const yAxis = useY && numeric.length > 1 ? y : null;
+  const job = useJob();
+  const cancelled = () => {
+    set({ running: false });
+    const tr = i18n();
+    useApp.getState().log("optimize", tr.t("robust.jobs.cancelled"), "warn");
+    useApp.getState().toast({ kind: "info", title: tr.t("robust.jobs.cancelled"), body: tr.t("robust.jobs.cancelledBody") });
+  };
 
   const run = async () => {
     const { toast, log } = useApp.getState();
@@ -194,11 +203,13 @@ export function OptimizeView() {
     try {
       const base = buildRequest(config, strategies);
       if (mode === "grid") {
-        const res = await api.optimize(base, x, yAxis, metric);
+        const res = await job.run((id) => api.optimize(base, x, yAxis, metric, id));
+        if (!res) return cancelled();
         set({ result: res, running: false });
         log("optimize", res.log);
       } else {
-        const res = await api.walkForward(base, x, yAxis, metric, folds, trainPct / 100, wfaMode);
+        const res = await job.run((id) => api.walkForward(base, x, yAxis, metric, folds, trainPct / 100, wfaMode, id));
+        if (!res) return cancelled();
         set({ wfa: res, running: false });
         log("optimize", res.log);
       }
@@ -340,6 +351,7 @@ export function OptimizeView() {
           <Button variant="primary" className="w-full" icon={<Play className="h-3 w-3" fill="currentColor" />} loading={running} disabled={engine !== "online" || combos === 0 || combos > 2500} onClick={run}>
             {mode === "grid" ? t("optimize.run") : t("optimizePro.runWfa")}
           </Button>
+          <JobProgress job={job} onCancel={job.cancel} />
           <p className="text-[11px] leading-relaxed text-ink-3">{mode === "grid" ? t("optimize.note") : t("optimizePro.emptyWfa")}</p>
           {mode === "grid" && config.oosMode !== "none" && <p className="text-[11px] text-ink-2">· {t("optimizePro.isSplit")}</p>}
         </div>

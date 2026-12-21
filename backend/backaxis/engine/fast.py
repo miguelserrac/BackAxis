@@ -9,7 +9,9 @@ Execution model (long-only, one position at a time):
 * Position size is a percentage of current equity (cash) at entry.
 * Stop-loss / take-profit are checked intrabar from the entry bar onward using
   the bar's low/high. Gaps through a level fill at the open. When both levels
-  are touched within the same bar the stop-loss is assumed first (conservative).
+  are touched within the same bar the configured ``intrabar_policy`` decides the
+  order (conservative: stop first, the default; optimistic: target first;
+  sub_timeframe: lower-timeframe bars decide, conservative when unavailable).
 
 The simulation loops over *trades* (not bars): each trade window is resolved with
 vectorized numpy searches, and the equity curve is built with array operations.
@@ -23,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from .config import EngineConfig
+from .intrabar import STOP_FIRST, IntrabarStats, SubBarResolver, decide
 
 
 @dataclass
@@ -89,14 +92,18 @@ class SimulationResult:
     trades: list[Trade] = field(default_factory=list)
     benchmark: pd.Series | None = None
     events: list[dict] = field(default_factory=list)
+    intrabar: IntrabarStats = field(default_factory=IntrabarStats)
 
 
-def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: EngineConfig) -> SimulationResult:
+def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: EngineConfig,
+                  resolver: SubBarResolver | None = None) -> SimulationResult:
     n = len(df)
     index = df.index
+    stats = IntrabarStats(policy=cfg.intrabar_policy)
     if n == 0:
         empty = pd.Series(dtype=float)
-        return SimulationResult(equity=empty, position=empty, benchmark=empty)
+        return SimulationResult(equity=empty, position=empty, benchmark=empty, intrabar=stats)
+    ts = (index.as_unit("ns").asi8 // 1_000_000_000).astype(np.int64)
 
     o = df["open"].to_numpy(dtype=np.float64)
     h = df["high"].to_numpy(dtype=np.float64)
@@ -164,6 +171,12 @@ def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: E
                     exit_raw, reason = bar_open, "Stop-Loss"
                 elif b > ei and bar_open >= tp_px:
                     exit_raw, reason = bar_open, "Take-Profit"
+                elif seg_lo[j] <= sl_px and seg_hi[j] >= tp_px:
+                    nxt = int(ts[b + 1]) if b + 1 < n else None
+                    if decide(stats, resolver, int(ts[b]), nxt, sl_px, tp_px, 1) == STOP_FIRST:
+                        exit_raw, reason = sl_px, "Stop-Loss"
+                    else:
+                        exit_raw, reason = tp_px, "Take-Profit"
                 elif seg_lo[j] <= sl_px:
                     exit_raw, reason = sl_px, "Stop-Loss"
                 else:
@@ -229,4 +242,5 @@ def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: E
         position=pd.Series(shares_at_close, index=index, name="position"),
         trades=trades,
         benchmark=pd.Series(benchmark, index=index, name="benchmark"),
+        intrabar=stats,
     )

@@ -9,6 +9,7 @@ import { useApp } from "../../store/app";
 import { useWindows } from "../../store/windows";
 import { IconButton, Spinner } from "../ui/Button";
 import { Badge, Skeleton } from "../ui/Misc";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { PanelContent } from "./PanelContent";
 import { PANELS, type PanelKind } from "./panels";
 
@@ -81,7 +82,9 @@ export function PanelWindow({ kind }: { kind: PanelKind }) {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
           >
-            <PanelContent kind={kind} />
+            <ErrorBoundary scope={`panel:${kind}`}>
+              <PanelContent kind={kind} />
+            </ErrorBoundary>
           </motion.div>
         ) : (
           <div className="flex flex-1 flex-col gap-2 p-3">

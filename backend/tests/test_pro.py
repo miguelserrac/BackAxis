@@ -11,7 +11,7 @@ import pytest
 
 from backaxis import analytics, assets, builder, user_strategies
 from backaxis.config import set_data_dir
-from backaxis.data.cache import SCHEMA, Store
+from backaxis.data.cache import SCHEMA, SCHEMA_VERSION, Store
 from backaxis.engine import EngineConfig, simulate
 from backaxis.metrics import compute_metrics
 from backaxis.portfolio import run_portfolio
@@ -232,8 +232,10 @@ def test_migration_from_v1_database(tmp_path):
     con.close()
     s = Store(path)
     assert s.list_backtests()[0]["tags"] == []
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 2
-    Store(path)  # idempotent
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    assert s.last_backup is not None and s.last_backup.name.startswith("old.db.bak-v0-")
+    again = Store(path)  # idempotent: no migration, no new backup
+    assert again.last_backup is None
 
 
 def test_backup_roundtrip_and_snapshots(tmp_path):

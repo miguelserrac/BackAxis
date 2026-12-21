@@ -13,6 +13,8 @@ class EngineConfig:
     position_size: float = 1.0  # fraction of equity per entry (percent sizing)
     stop_loss: float | None = None  # fraction from entry
     take_profit: float | None = None  # fraction from entry
+    # Stop and target both inside one bar's range: conservative | optimistic | sub_timeframe
+    intrabar_policy: str = "conservative"
 
     # ------------------------------------------------------ direction & orders
     direction: str = "long"  # long | short | both
@@ -64,6 +66,7 @@ class EngineConfig:
     weekdays: tuple[int, ...] | None = None  # allowed weekdays of the execution bar (0 = Monday)
     hour_start: int | None = None  # allowed UTC hours [start, end) of the execution bar
     hour_end: int | None = None
+    session_tz: str | None = None  # IANA zone for the weekday/hour filters (None = UTC)
     cooldown_bars: int = 0  # bars without new entries after a stop-loss
 
     # -------------------------------------------------------- circuit breakers

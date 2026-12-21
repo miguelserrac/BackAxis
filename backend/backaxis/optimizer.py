@@ -4,6 +4,10 @@ Market data is loaded once, shipped to each worker process a single time (pool
 initializer) and every parameter combination is evaluated on all CPU cores with
 ``concurrent.futures.ProcessPoolExecutor``. When an out-of-sample split is set,
 each cell reports in-sample metrics (used for ranking) and out-of-sample metrics.
+
+Work is submitted in chunks and collected as it completes, so the running job
+reports real progress and can be cancelled: pending chunks are dropped and the
+worker processes are terminated instead of finishing the whole grid.
 """
 
 from __future__ import annotations
@@ -12,12 +16,12 @@ import itertools
 import multiprocessing
 import os
 import time
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolExecutor, wait
 from typing import Any
 
 import pandas as pd
 
-from . import analytics
+from . import analytics, jobs
 from .backtest import prepare, run_core
 from .data import MarketData
 from .engine import EngineConfig
@@ -53,6 +57,30 @@ def _evaluate(params: dict) -> dict:
     return evaluate(w["df"], w["strategy"], w["cfg"], params, w["ctx"], w["ppy"], w["cut"])
 
 
+def _evaluate_chunk(chunk: list[dict]) -> list[dict]:
+    return [_evaluate(p) for p in chunk]
+
+
+#: Seconds between cancellation checks while waiting for workers.
+POLL_S = 0.2
+
+
+def _collect(pool, fn, chunks: list[list[dict]], total: int) -> list[dict]:
+    """Submits every chunk, collects results in order and honours cancellation."""
+    futures = {pool.submit(fn, ch): k for k, ch in enumerate(chunks)}
+    results: list[list[dict] | None] = [None] * len(chunks)
+    pending = set(futures)
+    while pending:
+        jobs.checkpoint()
+        done, pending = wait(pending, timeout=POLL_S, return_when=FIRST_COMPLETED)
+        for fut in done:
+            k = futures[fut]
+            results[k] = fut.result()
+            jobs.progress(len(chunks[k]))
+    jobs.checkpoint()
+    return [r for chunk in results for r in (chunk or [])]
+
+
 def evaluate(df, strategy, cfg: EngineConfig, params: dict, ctx: dict | None = None, ppy: float | None = None,
              cut: int | None = None) -> dict:
     resolved = strategy.resolve_params(params)
@@ -86,16 +114,35 @@ def run_grid(df, strategy, desc: tuple, cfg: EngineConfig, combos: list[dict], c
     total = len(combos)
     workers = max_workers or max(1, min(8, (os.cpu_count() or 2) - 1))
     if total <= SERIAL_THRESHOLD or workers == 1:
-        return [evaluate(df, strategy, cfg, p, ctx, ppy, cut) for p in combos], tr("serial")
-    chunk = max(1, total // (workers * 4))
+        out = []
+        for p in combos:
+            jobs.checkpoint()
+            out.append(evaluate(df, strategy, cfg, p, ctx, ppy, cut))
+            jobs.progress(1)
+        return out, tr("serial")
+    size = max(1, min(64, total // (workers * 4)))
+    chunks = [combos[k : k + size] for k in range(0, total, size)]
+    jobs.checkpoint()
+    pool = None
     try:
-        with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                                 initializer=_init_worker, initargs=(df, desc, cfg, ctx, ppy, cut)) as pool:
-            return list(pool.map(_evaluate, combos, chunksize=chunk)), tr("{n} processes", n=workers)
+        pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
+                                   initializer=_init_worker, initargs=(df, desc, cfg, ctx, ppy, cut))
+        res = _collect(pool, _evaluate_chunk, chunks, total)
+        pool.shutdown(wait=True)
+        return res, tr("{n} processes", n=workers)
+    except jobs.JobCancelled:
+        if pool is not None:
+            jobs.terminate_pool(pool)
+        raise
     except Exception as exc:  # e.g. restricted environments without process spawning
+        if pool is not None:
+            jobs.terminate_pool(pool)
         log.warn(tr("Process pool unavailable ({error}); falling back to threads", error=exc))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            res = list(pool.map(lambda p: evaluate(df, strategy, cfg, p, ctx, ppy, cut), combos))
+        tpool = ThreadPoolExecutor(max_workers=workers)
+        try:
+            res = _collect(tpool, lambda ch: [evaluate(df, strategy, cfg, p, ctx, ppy, cut) for p in ch], chunks, total)
+        finally:
+            tpool.shutdown(wait=False, cancel_futures=True)
         return res, tr("{n} threads", n=workers)
 
 
@@ -128,6 +175,9 @@ def run_optimization(md: MarketData, req: OptimizeRequest, max_workers: int | No
         log.info(tr("Ranking on in-sample data only (split at {date})", date=prep.df.index[cut].strftime("%Y-%m-%d")))
     combos = build_combos(prep.params, req.x.key, xs, req.y.key if req.y else None, ys)
     desc = descriptor(strategy, store, base.custom_spec)
+    job = jobs.current()
+    if job is not None:
+        job.set_total(total)
     t0 = time.perf_counter()
     results, mode = run_grid(prep.df, strategy, desc, prep.cfg, combos, prep.ctx, prep.ppy, cut, max_workers, log)
     elapsed = time.perf_counter() - t0
