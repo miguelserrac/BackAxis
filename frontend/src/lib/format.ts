@@ -24,10 +24,15 @@ const nf = (min: number, max: number, extra?: Intl.NumberFormatOptions) => {
   return f;
 };
 
+/** Values that round to zero at the shown precision print as "0.00", never "-0.00" or "+0.00". */
+function unsignedZero(v: number, digits: number): number {
+  return Math.abs(v) < 0.5 * 10 ** -digits ? 0 : v;
+}
+
 export const fmt = {
   num(v: number | null | undefined, digits = formatContext.decimals): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-    return nf(digits, digits).format(v);
+    return nf(digits, digits).format(unsignedZero(v, digits));
   },
   int(v: number | null | undefined): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
@@ -35,6 +40,7 @@ export const fmt = {
   },
   pct(v: number | null | undefined, digits = formatContext.decimals, signed = true): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+    v = unsignedZero(v, digits);
     const s = nf(digits, digits).format(v);
     return `${signed && v > 0 ? "+" : ""}${s}%`;
   },
