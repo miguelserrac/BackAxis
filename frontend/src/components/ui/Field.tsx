@@ -47,9 +47,17 @@ export function NumberInput({ value, onChange, min, max, step, suffix, prefix, c
     if (v !== value) onChange(v);
   };
 
+  // Prefix and suffix are flex siblings of the input (never overlaid on it), so
+  // long units such as "velas" or "bars" can't collide with 1–4 digit values.
   return (
-    <div className={clsx("relative flex items-center", className)}>
-      {prefix && <span className="pointer-events-none absolute left-2 text-xs text-ink-3">{prefix}</span>}
+    <div
+      className={clsx(
+        "focus-ring flex h-7 min-w-0 items-center gap-1 rounded-[5px] border border-line bg-surface-solid px-2 transition-[border-color,box-shadow] hover:border-line-strong",
+        disabled && "pointer-events-none opacity-50",
+        className,
+      )}
+    >
+      {prefix && <span className="shrink-0 text-xs text-ink-3 select-none">{prefix}</span>}
       <input
         id={id}
         type="text"
@@ -67,9 +75,9 @@ export function NumberInput({ value, onChange, min, max, step, suffix, prefix, c
             commit(String(Math.round(next * 1e6) / 1e6));
           }
         }}
-        className={clsx(inputBase, "num h-7 text-right text-xs disabled:opacity-50", prefix ? "pl-5" : "pl-2", suffix ? "pr-7" : "pr-2")}
+        className="num h-full w-full min-w-0 flex-1 bg-transparent text-right text-xs text-ink outline-none"
       />
-      {suffix && <span className="pointer-events-none absolute right-2 text-[11px] text-ink-3">{suffix}</span>}
+      {suffix && <span className="shrink-0 text-[11px] whitespace-nowrap text-ink-3 select-none">{suffix}</span>}
     </div>
   );
 }

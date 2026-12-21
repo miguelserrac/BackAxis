@@ -516,7 +516,7 @@ export interface PortfolioResult {
   elapsed_ms: number;
   log: LogEntry[];
   fx?: { base_currency: string; conversions: FxConversion[] };
-  warnings?: { code: "fx_failed" | "fx_partial"; symbol: string; currency?: string; message: string | null }[];
+  warnings?: { code: "fx_failed" | "fx_partial" | "duplicate_symbol"; symbol: string; currency?: string; message: string | null }[];
   notes?: ResultNote[];
   data_status?: DataStatus;
 }

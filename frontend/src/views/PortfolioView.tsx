@@ -1,74 +1,41 @@
 import clsx from "clsx";
-import { CloudOff, PieChart, Play, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, CloudOff, PieChart, Play, Plus, Scale, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import { SymbolPicker } from "../components/layout/SymbolPicker";
 import { Button, IconButton } from "../components/ui/Button";
 import { Label, NumberInput, Select, TextInput } from "../components/ui/Field";
 import { Card, EmptyState, Skeleton } from "../components/ui/Misc";
-import { i18n, useT } from "../i18n";
-import { api } from "../lib/api";
+import { useT } from "../i18n";
 import { fmt } from "../lib/format";
 import { seriesColor } from "../lib/palette";
 import { noteTexts } from "../lib/assumptions";
-import type { FxConversion, PortfolioRequest, PortfolioResult } from "../lib/types";
+import { windowMode } from "../lib/windowing";
+import type { FxConversion } from "../lib/types";
 import { useApp } from "../store/app";
+import {
+  ASSET_CURRENCIES,
+  BASE_CURRENCIES,
+  MAX_ASSETS,
+  basketProblem,
+  isFullAllocation,
+  portfolioTimeframe,
+  runPortfolio,
+  symbolKey,
+  usePortfolio,
+  weightTotal,
+  type PortfolioAsset,
+} from "../store/portfolio";
 import { PopOutButton } from "../components/windows/PopOutButton";
-
-interface Asset {
-  id: number;
-  symbol: string;
-  weight: number;
-  /** Native currency override ("" = detected from the ticker). */
-  currency?: string;
-}
-
-const BASE_CURRENCIES = ["auto", "USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD"] as const;
-
-let aid = 100;
-
-interface PortfolioData {
-  assets: Asset[];
-  weighting: PortfolioRequest["weighting"];
-  rebalance: PortfolioRequest["rebalance"];
-  threshold: number;
-  volLookback: number;
-  benchmark: string;
-  baseCurrency: string;
-  result: PortfolioResult | null;
-  running: boolean;
-}
-
-const usePortfolio = create<PortfolioData & { set: (p: Partial<PortfolioData>) => void }>()(
-  persist(
-    (set) => ({
-      assets: [
-        { id: 1, symbol: "SPY", weight: 40 },
-        { id: 2, symbol: "TLT", weight: 30 },
-        { id: 3, symbol: "GLD", weight: 20 },
-        { id: 4, symbol: "BTC-USD", weight: 10 },
-      ],
-      weighting: "inverse_vol",
-      rebalance: "monthly",
-      threshold: 5,
-      volLookback: 60,
-      benchmark: "SPY",
-      baseCurrency: "auto",
-      result: null,
-      running: false,
-      set,
-    }),
-    { name: "backaxis-portfolio", partialize: (s) => ({ assets: s.assets, weighting: s.weighting, rebalance: s.rebalance, threshold: s.threshold, volLookback: s.volLookback, benchmark: s.benchmark, baseCurrency: s.baseCurrency }) },
-  ),
-);
 
 function corrColor(v: number) {
   const a = Math.min(0.85, Math.abs(v) * 0.85);
   return v >= 0 ? `rgba(var(--accent-rgb), ${a * 0.9})` : `rgba(184, 58, 50, ${a})`;
 }
+
+/** Text on strongly tinted cells switches to the accent's contrast color so it stays legible. */
+const corrText = (v: number) => (Math.abs(v) >= 0.6 ? "var(--accent-contrast)" : undefined);
 
 function FxCell({ conv }: { conv?: FxConversion }) {
   const { t, tx } = useT();
@@ -82,6 +49,100 @@ function FxCell({ conv }: { conv?: FxConversion }) {
   );
 }
 
+/** Weight shown for a row: editable in manual mode, read-only otherwise. */
+function WeightControl({ asset, n, effective }: { asset: PortfolioAsset; n: number; effective?: number }) {
+  const { t } = useT();
+  const weighting = usePortfolio((s) => s.weighting);
+  const updateAsset = usePortfolio((s) => s.updateAsset);
+  if (weighting === "manual") {
+    return (
+      <NumberInput
+        value={asset.weight}
+        onChange={(weight) => updateAsset(asset.id, { weight: Math.round(weight * 10) / 10 })}
+        min={0}
+        max={100}
+        step={5}
+        suffix="%"
+        className="w-[92px] shrink-0"
+        id={`pf-weight-${asset.id}`}
+      />
+    );
+  }
+  const value = effective ?? (weighting === "equal" && n > 0 ? 100 / n : undefined);
+  const hint = effective !== undefined ? t("portfolio.weightEffective") : weighting === "equal" ? t("portfolio.weightEqualHint") : t("portfolio.weightAutoHint");
+  return (
+    <span
+      id={`pf-weight-${asset.id}`}
+      title={hint}
+      className="num inline-flex h-7 w-[92px] shrink-0 items-center justify-end gap-1 rounded-[5px] bg-surface-2 px-2 text-xs text-ink-2 select-none"
+    >
+      {value === undefined ? (
+        t("portfolio.weightAuto")
+      ) : (
+        <>
+          {effective !== undefined && <span className="text-ink-3">≈</span>}
+          {fmt.num(value, 1)}
+          <span className="text-[11px] text-ink-3">%</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+function AssetRow({ asset, index, n, duplicate, effective }: { asset: PortfolioAsset; index: number; n: number; duplicate: boolean; effective?: number }) {
+  const { t } = useT();
+  const updateAsset = usePortfolio((s) => s.updateAsset);
+  const removeAsset = usePortfolio((s) => s.removeAsset);
+  const currency = (asset.currency ?? "").toUpperCase();
+  const known = (ASSET_CURRENCIES as readonly string[]).includes(currency);
+  const currencies: string[] = known ? [...ASSET_CURRENCIES] : [...ASSET_CURRENCIES, currency];
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, x: -8 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ type: "spring", stiffness: 420, damping: 36 }}
+      className="border-b border-line px-3 py-2.5"
+    >
+      <div className="flex items-center gap-2">
+        <span className="h-7 w-[3px] shrink-0 rounded-full" style={{ background: seriesColor(index + 1) }} />
+        <SymbolPicker
+          value={asset.symbol}
+          onChange={(symbol) => updateAsset(asset.id, { symbol })}
+          className={clsx("min-w-0 flex-1 rounded-[5px]", duplicate && "ring-1 ring-warn")}
+          compact
+        />
+        <IconButton label={t("portfolio.remove")} onClick={() => removeAsset(asset.id)}>
+          <Trash2 className="h-3.5 w-3.5" />
+        </IconButton>
+      </div>
+      <div className="mt-2 flex items-center gap-2 pl-[11px]">
+        <label htmlFor={`pf-ccy-${asset.id}`} className="shrink-0 text-[11px] text-ink-3" title={t("portfolio.currencyHint")}>
+          {t("robust.fx.currency")}
+        </label>
+        <Select
+          id={`pf-ccy-${asset.id}`}
+          value={currency}
+          onChange={(c) => updateAsset(asset.id, { currency: c || undefined })}
+          options={currencies.map((c) => ({ value: c, label: c || t("robust.fx.auto") }))}
+          className="num w-[84px] shrink-0"
+        />
+        <span className="flex-1" />
+        <label htmlFor={`pf-weight-${asset.id}`} className="shrink-0 text-[11px] text-ink-3">
+          {t("portfolio.weight")}
+        </label>
+        <WeightControl asset={asset} n={n} effective={effective} />
+      </div>
+      {duplicate && (
+        <p className="mt-1.5 flex items-center gap-1.5 pl-[11px] text-[11px] text-warn">
+          <AlertCircle className="h-3 w-3 shrink-0" />
+          {t("portfolio.duplicate", { symbol: symbolKey(asset.symbol) })}
+        </p>
+      )}
+    </motion.div>
+  );
+}
+
 export function PortfolioView() {
   const tr = useT();
   const { t, tx } = tr;
@@ -89,46 +150,38 @@ export function PortfolioView() {
   const config = useApp((st) => st.config);
   const engine = useApp((st) => st.engine);
   const r = s.result;
-  const fxBySymbol = useMemo(() => Object.fromEntries((r?.fx?.conversions ?? []).map((c) => [c.symbol, c])), [r]);
-
-  const run = async () => {
-    const { toast, log } = useApp.getState();
-    s.set({ running: true });
-    try {
-      const res = await api.portfolio({
-        symbols: s.assets.map((a) => a.symbol),
-        weights: s.weighting === "manual" ? s.assets.map((a) => a.weight) : null,
-        weighting: s.weighting,
-        rebalance: s.rebalance,
-        threshold_pct: s.threshold,
-        vol_lookback: s.volLookback,
-        timeframe: config.timeframe === "1wk" ? "1wk" : "1d",
-        start: config.start || null,
-        end: config.end || null,
-        initial_capital: config.initialCapital,
-        commission_pct: config.commissionPct,
-        slippage_pct: config.slippagePct,
-        benchmark: s.benchmark.trim() || null,
-        base_currency: s.baseCurrency || "auto",
-        currencies: Object.fromEntries(s.assets.filter((a) => a.currency?.trim()).map((a) => [a.symbol, a.currency!.trim().toUpperCase()])),
-        price_adjustment: config.priceAdjustment,
-      });
-      s.set({ result: res, running: false });
-      log("data", res.log);
-      const fxFailed = (res.warnings ?? []).filter((w) => w.code === "fx_failed");
-      if (fxFailed.length) toast({ kind: "error", title: i18n().t("robust.fx.warningTitle"), body: fxFailed.map((w) => w.message ?? w.symbol).join(" · ") });
-    } catch (e) {
-      s.set({ running: false });
-      toast({ kind: "error", title: i18n().t("portfolio.failed"), body: (e as Error).message });
+  const fxBySymbol = useMemo(() => Object.fromEntries((r?.fx?.conversions ?? []).map((c) => [symbolKey(c.symbol), c])), [r]);
+  // Rows repeating a ticker that an earlier row already holds (the first occurrence stays unmarked).
+  const repeated = useMemo(() => {
+    const seen = new Set<string>();
+    const ids = new Set<number>();
+    for (const a of s.assets) {
+      const k = symbolKey(a.symbol);
+      if (k && seen.has(k)) ids.add(a.id);
+      seen.add(k);
     }
-  };
+    return ids;
+  }, [s.assets]);
+  const total = weightTotal(s.assets);
+  const fullAllocation = isFullAllocation(total);
+  const problem = basketProblem(s.assets);
+  // Effective (average) weights of the last run, while it still describes this basket.
+  const effective = useMemo(() => {
+    if (!r) return null;
+    const keys = new Set(r.symbols.map(symbolKey));
+    const same = keys.size === s.assets.length && s.assets.every((a) => keys.has(symbolKey(a.symbol)));
+    return same ? Object.fromEntries(r.components.map((c) => [symbolKey(c.symbol), c.avg_weight_pct])) : null;
+  }, [r, s.assets]);
+  const inPanelWindow = windowMode === "panel";
+  const tf = portfolioTimeframe(config.timeframe);
 
   const series = useMemo(() => {
     if (!r) return [];
     const init = r.equity[0] || 1;
     return r.t.map((ts, i) => {
       const row: Record<string, number | null> = { t: ts, portfolio: +(r.equity[i] / init * 100).toFixed(3) };
-      r.symbols.forEach((sym) => (row[sym] = r.growth[sym][i]));
+      // Indexed keys: Recharts reads dots in a dataKey as a path, so "SAN.MC" would never plot.
+      r.symbols.forEach((sym, j) => (row[`c${j}`] = r.growth[sym]?.[i] ?? null));
       if (r.benchmark) row.bench = +(r.benchmark[i] / (r.benchmark[0] || 1) * 100).toFixed(3);
       return row;
     });
@@ -151,79 +204,94 @@ export function PortfolioView() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 gap-2.5 p-2.5">
       <Card
-        className="w-[330px] shrink-0"
+        className="w-[340px] shrink-0"
         title={
           <>
-            <PieChart className="h-4 w-4 text-ink-3" /> {t("portfolio.basket")} <span className="num text-xs font-normal text-ink-3">{s.assets.length}</span>
+            <PieChart className="h-4 w-4 shrink-0 text-ink-3" />
+            <span className="truncate">{t("portfolio.basket")}</span>
+            <span className="num shrink-0 text-xs font-normal text-ink-3">{s.assets.length}</span>
           </>
         }
         actions={
           <>
             <PopOutButton kind="portfolio" />
-            <Button size="sm" variant="primary" icon={<Play className="h-3 w-3" fill="currentColor" />} loading={s.running} disabled={engine !== "online" || s.assets.length === 0} onClick={run}>
-              {t("portfolio.run")}
-            </Button>
+            {/* The workspace runs the basket from the top bar (Ctrl+R); a pop-out window has no top bar. */}
+            {inPanelWindow && (
+              <Button size="sm" variant="primary" icon={<Play className="h-3 w-3" fill="currentColor" />} loading={s.running} disabled={engine !== "online" || !!problem} onClick={() => void runPortfolio()}>
+                {t("portfolio.run")}
+              </Button>
+            )}
           </>
         }
         bodyClass="flex flex-col"
       >
         <div className="min-h-0 flex-1 overflow-y-auto">
           {s.assets.map((a, i) => (
-            <motion.div key={a.id} layout initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ type: "spring", stiffness: 420, damping: 36 }} className="flex items-center gap-2 border-b border-line px-2.5 py-2">
-              <span className="h-6 w-[3px] shrink-0 rounded-full" style={{ background: seriesColor(i + 1) }} />
-              <SymbolPicker value={a.symbol} onChange={(symbol) => s.set({ assets: s.assets.map((x) => (x.id === a.id ? { ...x, symbol } : x)) })} className="min-w-0 flex-1" compact />
-              <TextInput
-                value={a.currency ?? ""}
-                placeholder={t("robust.fx.auto")}
-                title={t("robust.fx.currency")}
-                maxLength={5}
-                onChange={(e) => s.set({ assets: s.assets.map((x) => (x.id === a.id ? { ...x, currency: e.target.value.replace(/[^a-z]/gi, "").toUpperCase() } : x)) })}
-                className="num w-[50px] text-center"
-              />
-              <NumberInput value={a.weight} onChange={(weight) => s.set({ assets: s.assets.map((x) => (x.id === a.id ? { ...x, weight } : x)) })} min={0} max={100} step={5} suffix="%" disabled={s.weighting !== "manual"} className="w-[70px]" />
-              <IconButton label={t("compare.removeRun")} onClick={() => s.set({ assets: s.assets.filter((x) => x.id !== a.id) })}>
-                <Trash2 className="h-3.5 w-3.5" />
-              </IconButton>
-            </motion.div>
+            <AssetRow key={a.id} asset={a} index={i} n={s.assets.length} duplicate={repeated.has(a.id)} effective={effective?.[symbolKey(a.symbol)]} />
           ))}
-          <div className="p-2.5">
-            <Button size="sm" icon={<Plus className="h-3 w-3" />} onClick={() => s.set({ assets: [...s.assets, { id: ++aid, symbol: "QQQ", weight: 10 }].slice(0, 25) })}>
+          {s.weighting === "manual" && s.assets.length > 0 && (
+            <div className="border-b border-line px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className={clsx("flex items-center gap-1.5 text-[11px]", fullAllocation ? "text-ink-2" : "text-warn")} aria-live="polite">
+                  {!fullAllocation && <AlertCircle className="h-3 w-3" />}
+                  {t("portfolio.total")}: <span className="num font-medium">{fmt.num(total, 1)} %</span>
+                </span>
+                <Button size="sm" variant="ghost" icon={<Scale className="h-3 w-3" />} disabled={fullAllocation} onClick={s.normalizeWeights}>
+                  {t("portfolio.normalize")}
+                </Button>
+              </div>
+              {!fullAllocation && <p className="mt-1 text-[10.5px] leading-snug text-ink-3">{t("portfolio.totalOff")}</p>}
+            </div>
+          )}
+          <div className="p-3">
+            <Button size="sm" icon={<Plus className="h-3 w-3" />} disabled={s.assets.length >= MAX_ASSETS} onClick={s.addAsset}>
               {t("portfolio.add")}
             </Button>
           </div>
-          <div className="space-y-3 border-t border-line p-3">
+          <div className="space-y-3.5 border-t border-line p-3">
             <div>
-              <Label>{t("portfolio.weighting")}</Label>
-              <Select value={s.weighting} onChange={(weighting) => s.set({ weighting })} options={(["equal", "inverse_vol", "manual"] as const).map((w) => ({ value: w, label: t(`portfolio.weightings.${w}`) }))} />
+              <Label htmlFor="pf-weighting">{t("portfolio.weighting")}</Label>
+              <Select id="pf-weighting" value={s.weighting} onChange={s.setWeighting} options={(["equal", "inverse_vol", "manual"] as const).map((w) => ({ value: w, label: t(`portfolio.weightings.${w}`) }))} />
             </div>
+            {s.weighting === "inverse_vol" && (
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="pf-vol" className="min-w-0 text-[11px] font-medium text-ink-2">{t("portfolio.volLookback")}</label>
+                <NumberInput id="pf-vol" value={s.volLookback} onChange={(volLookback) => s.set({ volLookback })} min={10} max={500} integer suffix={t("risk.bars").toLowerCase()} className="w-[120px] shrink-0" />
+              </div>
+            )}
             <div>
-              <Label>{t("portfolio.rebalance")}</Label>
-              <Select value={s.rebalance} onChange={(rebalance) => s.set({ rebalance })} options={(["none", "monthly", "quarterly", "annual", "threshold"] as const).map((w) => ({ value: w, label: t(`portfolio.rebalances.${w}`) }))} />
+              <Label htmlFor="pf-rebalance">{t("portfolio.rebalance")}</Label>
+              <Select id="pf-rebalance" value={s.rebalance} onChange={(rebalance) => s.set({ rebalance })} options={(["none", "monthly", "quarterly", "annual", "threshold"] as const).map((w) => ({ value: w, label: t(`portfolio.rebalances.${w}`) }))} />
             </div>
             {s.rebalance === "threshold" && (
-              <div className="flex items-center justify-between text-[11px] text-ink-2">
-                {t("portfolio.threshold")}
-                <NumberInput value={s.threshold} onChange={(threshold) => s.set({ threshold })} min={0.5} max={50} step={0.5} suffix="%" className="w-[74px]" />
-              </div>
-            )}
-            {s.weighting === "inverse_vol" && (
-              <div className="flex items-center justify-between text-[11px] text-ink-2">
-                {t("portfolio.volLookback")}
-                <NumberInput value={s.volLookback} onChange={(volLookback) => s.set({ volLookback })} min={10} max={500} integer suffix={t("risk.bars")} className="w-[108px]" />
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="pf-threshold" className="min-w-0 text-[11px] font-medium text-ink-2">{t("portfolio.threshold")}</label>
+                <NumberInput id="pf-threshold" value={s.threshold} onChange={(threshold) => s.set({ threshold })} min={0.5} max={50} step={0.5} suffix="%" className="w-[120px] shrink-0" />
               </div>
             )}
             <div>
-              <Label>{t("portfolio.benchmark")}</Label>
-              <TextInput value={s.benchmark} onChange={(e) => s.set({ benchmark: e.target.value.toUpperCase() })} className="num w-full" />
+              <Label htmlFor="pf-bench">{t("portfolio.benchmark")}</Label>
+              <TextInput id="pf-bench" value={s.benchmark} onChange={(e) => s.set({ benchmark: e.target.value.toUpperCase() })} className="num w-full" spellCheck={false} />
             </div>
-            <div title={t("robust.fx.baseHint")}>
-              <Label hint={t("robust.fx.baseHint")}>{t("robust.fx.base")}</Label>
-              <Select value={s.baseCurrency || "auto"} onChange={(baseCurrency) => s.set({ baseCurrency })}
+            <div>
+              <Label htmlFor="pf-base">{t("robust.fx.base")}</Label>
+              <Select id="pf-base" value={s.baseCurrency || "auto"} onChange={(baseCurrency) => s.set({ baseCurrency })}
                 options={BASE_CURRENCIES.map((c) => ({ value: c, label: c === "auto" ? t("robust.fx.auto") : c }))} />
+              <p className="mt-1.5 text-[10.5px] leading-snug text-ink-3">{t("robust.fx.baseHint")}</p>
             </div>
           </div>
         </div>
-        <p className="border-t border-line p-2.5 text-[11px] leading-relaxed text-ink-3">{t("portfolio.note")}</p>
+        <div className="border-t border-line p-3 text-[11px] leading-relaxed text-ink-3">
+          <div className="num mb-1 flex flex-wrap items-center gap-x-1.5 text-ink-2">
+            <span className="font-sans text-ink-3">{t("portfolio.period")}</span>
+            <span>{tf === "1wk" ? "1W" : "1D"}</span>
+            <span className="text-ink-3">·</span>
+            <span>{config.start || "…"}</span>
+            <span className="text-ink-3">→</span>
+            <span>{config.end || "…"}</span>
+          </div>
+          {t("portfolio.note")}
+        </div>
       </Card>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
@@ -251,6 +319,7 @@ export function PortfolioView() {
                   </span>
                 )}
                 {r.fx && <span className="num">{t("robust.fx.summary", { base: r.fx.base_currency })}</span>}
+                {r.fx && <span aria-hidden>·</span>}
                 <span className="num">{t("portfolio.stats", { n: r.rebalances, turnover: fmt.num(r.turnover, 1), costs: fmt.money(r.total_costs, 0) })}</span>
               </span>
             )
@@ -270,7 +339,7 @@ export function PortfolioView() {
                   <Tooltip contentStyle={{ background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: 6, fontSize: 11 }} labelFormatter={(v) => fmt.date(Number(v))} formatter={(v, n) => [fmt.num(Number(v)), n]} itemSorter={(it) => -Number(it.value)} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
                   {r.symbols.map((sym, i) => (
-                    <Line key={sym} dataKey={sym} stroke={seriesColor(i + 1)} strokeWidth={1} strokeOpacity={0.7} dot={false} animationDuration={800} connectNulls />
+                    <Line key={sym} dataKey={`c${i}`} name={sym} stroke={seriesColor(i + 1)} strokeWidth={1} strokeOpacity={0.7} dot={false} animationDuration={800} connectNulls />
                   ))}
                   {r.benchmark && <Line dataKey="bench" name={`${t("common.bh")} ${r.benchmark_symbol}`} stroke="var(--chart-bench)" strokeDasharray="4 3" dot={false} strokeWidth={1.1} animationDuration={800} />}
                   <Line dataKey="portfolio" name={t("portfolio.portfolio")} stroke="var(--accent)" strokeWidth={2.2} dot={false} animationDuration={1000} />
@@ -291,7 +360,7 @@ export function PortfolioView() {
                   <div key={i} className="contents">
                     <div className="num truncate pr-1 text-right text-[10px] text-ink-3">{r.symbols[i]}</div>
                     {row.map((v, j) => (
-                      <div key={j} className="cell-in num flex h-8 items-center justify-center rounded-[2px] text-[10px] text-ink" style={{ background: corrColor(v), animationDelay: `${(i + j) * 30}ms` }}>
+                      <div key={j} className="cell-in num flex h-8 items-center justify-center rounded-[2px] text-[10px] text-ink" style={{ background: corrColor(v), color: corrText(v), animationDelay: `${(i + j) * 30}ms` }}>
                         {fmt.num(v, 2)}
                       </div>
                     ))}
@@ -314,8 +383,8 @@ export function PortfolioView() {
                     <motion.tr key={c.symbol} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 + i * 0.04 }}>
                       <td className="px-3 py-1.5">
                         <span className="flex items-center gap-2">
-                          <span className="h-2.5 w-2.5 rounded-sm" style={{ background: seriesColor(i + 1) }} />
-                          <span className="num font-medium text-ink">{c.symbol}</span>
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: seriesColor(i + 1) }} />
+                          <span className="num font-medium whitespace-nowrap text-ink">{c.symbol}</span>
                         </span>
                       </td>
                       <td className="num px-3 py-1.5 text-right text-ink">{fmt.pct(c.avg_weight_pct, 1, false)}</td>
@@ -325,7 +394,7 @@ export function PortfolioView() {
                       <td className="num px-3 py-1.5 text-right text-ink-2">{fmt.pct(c.volatility_pct, 1, false)}</td>
                       <td className="num px-3 py-1.5 text-right text-ink-2">{fmt.pct(c.max_drawdown_pct, 1, false)}</td>
                       <td className="num px-3 py-1.5 text-right text-ink-2">{fmt.num(c.sharpe)}</td>
-                      <FxCell conv={fxBySymbol[c.symbol]} />
+                      <FxCell conv={fxBySymbol[symbolKey(c.symbol)]} />
                     </motion.tr>
                   ))}
                 </tbody>

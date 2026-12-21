@@ -40,9 +40,15 @@ until the next tagged release.
 ### Fixed
 - The Signal Scanner follows the traded direction like the backtester: with long-only trading a bearish cross is reported as *Exit*, not as *Short entry*.
 - Paper Trading view: no duplicated strategy name in the reference line, every column visible at 1440 px, quantities with two decimals and newest trades first.
+- Portfolio engine: a ticker repeated in the basket (in any letter case) is merged into one component with its manual weights added and a named warning, instead of silently switching to equal weights; manual weights that do not match the assets, or add up to zero, are rejected with a clear error; the benchmark KPI is only labelled with the benchmark ticker when its curve could be loaded.
+- Portfolio view: two-line asset rows (ticker and remove, then native-currency selector and weight) with no overlapping fields; read-only *Auto* / effective weights for equal weight and inverse volatility; in manual mode a live *Total* with a discreet warning and *Normalize to 100 %*, and full allocations stay at 100 % when assets are added or removed; the default basket has distinct assets (SPY, QQQ, GLD, BTC/USDT), *Add asset* proposes a ticker not yet in the basket and duplicated rows are flagged and block the run; saved baskets with repeated tickers or colliding row ids are repaired on load.
+- Portfolio view: the top bar shows the daily/weekly timeframe and the date range it uses, and its main button, Ctrl+R and F5 run the portfolio (*Run portfolio*); the in-panel button remains only in the pop-out window.
+- Numeric fields place their unit beside the value instead of over it (no more "60elas"); the base-currency field stacks label, selector and help text; correlation values stay legible on dark cells; component curves for tickers with a dot (SAN.MC, VOD.L) are drawn.
+- Robustness checks on the chart use the monochrome style of the Assumptions chip; the warning tone stays reserved for structural data errors, failed downloads and offline data.
 
 ### Documentation
 - New README screenshots of the Signal Scanner and the Paper Trading journal.
+- Backtest, grid-search heatmap and strategy comparison screenshots regenerated with the current interface (Scanner and Paper in the navigation, Assumptions chip, current version in the status bar).
 
 ### Security
 - Webhook URLs, Telegram bot tokens and chat IDs are redacted from every log line and from the diagnostics `.zip`; webhook deliveries never echo them in errors.

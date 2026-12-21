@@ -767,9 +767,11 @@ class McpService:
         })
 
     def run_portfolio_backtest(self, symbols: list[str], **args: Any) -> dict:
-        clean = list(dict.fromkeys(check_symbol(s) for s in symbols))
-        if not clean:
+        checked = [check_symbol(s) for s in symbols]
+        if not checked:
             raise ToolInputError("symbols must contain at least one ticker.")
+        # Repeated tickers are merged by the engine (weights added) and reported in its warnings.
+        clean = list(dict.fromkeys(s.upper() for s in checked))
         if len(clean) > self.limits.max_portfolio_symbols:
             raise ToolInputError(f"Too many symbols ({len(clean)}); max {self.limits.max_portfolio_symbols}.")
         args["start"], args["end"] = check_dates(args.get("start"), args.get("end"))
@@ -778,12 +780,12 @@ class McpService:
         if args.get("benchmark"):
             args["benchmark"] = check_symbol(args["benchmark"])
         weights = args.get("weights")
-        if weights is not None and len(weights) != len(clean):
+        if weights is not None and len(weights) != len(checked):
             raise ToolInputError("weights must have one value per symbol.")
         if weights is not None and not args.get("weighting"):
             args["weighting"] = "manual"
         try:
-            req = PortfolioRequest.model_validate({k: v for k, v in args.items() if v is not None} | {"symbols": clean})
+            req = PortfolioRequest.model_validate({k: v for k, v in args.items() if v is not None} | {"symbols": checked})
         except ValidationError as exc:
             raise ToolInputError(_validation_message(exc)) from exc
         with self._guarded(heavy=True):
@@ -799,6 +801,7 @@ class McpService:
             "rebalances": res["rebalances"],
             "turnover": res["turnover"],
             "total_costs": res["total_costs"],
+            "warnings": [w.get("message") or w.get("symbol") for w in res.get("warnings", [])],
             "elapsed_ms": res["elapsed_ms"],
         })
 

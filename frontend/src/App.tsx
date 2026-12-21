@@ -28,6 +28,7 @@ import { panelParam, setWindowTitle, windowMode } from "./lib/windowing";
 import { useApp, type View } from "./store/app";
 import { usePrefs } from "./store/prefs";
 import { useUpdater } from "./store/updater";
+import { runPortfolio } from "./store/portfolio";
 import { useWindows } from "./store/windows";
 import { BacktestView } from "./views/BacktestView";
 import { BuilderView } from "./views/BuilderView";
@@ -173,10 +174,11 @@ function PanelApp() {
     document.documentElement.lang = lang;
   }, [lang]);
   const st = () => useApp.getState();
+  const runCurrent = () => (panelParam === "portfolio" ? void runPortfolio() : void st().runBacktest());
   useHotkeys({
-    [hotkeys.run]: () => st().runBacktest(),
+    [hotkeys.run]: runCurrent,
     [hotkeys.newWindow]: () => void newWorkspaceWindow(),
-    f5: () => st().runBacktest(),
+    f5: runCurrent,
   });
   if (!isPanelKind(panelParam)) return null;
   return (
@@ -224,8 +226,10 @@ function WorkspaceApp() {
   }, []);
 
   const st = () => useApp.getState();
+  // The run shortcut follows the visible view: in Portfolio it runs the basket.
+  const runCurrent = () => (st().view === "portfolio" ? void runPortfolio() : void st().runBacktest());
   useHotkeys({
-    [hotkeys.run]: () => st().runBacktest(),
+    [hotkeys.run]: runCurrent,
     [hotkeys.palette]: () => st().setPalette(!st().paletteOpen),
     [hotkeys.export]: () => doExport("trades"),
     [hotkeys.save]: () => st().setSaveDialogOpen(true),
@@ -235,7 +239,7 @@ function WorkspaceApp() {
     [hotkeys.shortcuts]: () => st().setShortcutsOpen(true),
     [hotkeys.newWindow]: () => void newWorkspaceWindow(),
     escape: () => st().fullscreenChart && st().setFullscreenChart(false),
-    f5: () => st().runBacktest(),
+    f5: runCurrent,
     ...Object.fromEntries(VIEWS.map((v, i) => [`mod+${i + 1}`, () => st().setView(v)])),
   });
 

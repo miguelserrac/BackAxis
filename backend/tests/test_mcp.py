@@ -244,6 +244,12 @@ def test_portfolio_limits_and_result(service):
         service.run_portfolio_backtest(symbols=["AAPL", "MSFT"], weights=[1.0])
     out = service.run_portfolio_backtest(symbols=["AAPL", "MSFT"], start=BASE["start"], end=BASE["end"], benchmark=None)
     assert len(out["components"]) == 2 and len(out["correlation"]) == 2 and "total_return_pct" in out["metrics"]
+    # A repeated ticker keeps its weights (merged) and is reported instead of resetting to equal weights.
+    dup = service.run_portfolio_backtest(symbols=["AAPL", "MSFT", "aapl"], weights=[10, 80, 10], rebalance="none",
+                                         start=BASE["start"], end=BASE["end"], benchmark=None)
+    assert dup["symbols"] == ["AAPL", "MSFT"]
+    assert [round(c["avg_weight_pct"]) for c in dup["components"]] == [20, 80]
+    assert any("AAPL" in w for w in dup["warnings"])
 
 
 # ------------------------------------------------- downloads and concurrency

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { AlertTriangle, CandlestickChart, Check, Layers, Maximize2, Minimize2, NotebookPen, Play, ShieldCheck, Waves } from "lucide-react";
+import { AlertTriangle, CandlestickChart, Check, Layers, Maximize2, Minimize2, NotebookPen, Play, ShieldAlert, ShieldCheck, Waves } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { BacktestChart, type ChartLabels, type ChartToggles } from "../charts/BacktestChart";
@@ -59,13 +59,15 @@ function WarningsChip({ warnings }: { warnings: GuardWarning[] }) {
           className={clsx(
             "flex h-6 items-center gap-1 rounded-[4px] border px-1.5 text-[11px] transition-colors",
             open ? "border-line-strong bg-surface-3" : "border-transparent hover:bg-surface-3",
-            n ? "text-warn" : "text-ink-3",
+            // Robustness checks are advisory: monochrome like the Assumptions chip (the warning
+            // tone is reserved for structural data errors, failed downloads and offline data).
+            n ? "text-ink-2" : "text-ink-3",
           )}
           title={t("warnings.title")}
           aria-label={`${t("warnings.title")}: ${n}`}
           aria-expanded={open}
         >
-          {n ? <AlertTriangle className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+          {n ? <ShieldAlert className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
           <span className="num">{n}</span>
         </button>
       )}
@@ -78,7 +80,7 @@ function WarningsChip({ warnings }: { warnings: GuardWarning[] }) {
           <ul className="space-y-1.5">
             {warnings.map((w, i) => (
               <li key={i} className="flex gap-2 text-[11.5px] leading-snug text-ink-2">
-                <span className="mt-[5px] h-1 w-1 shrink-0 rounded-full bg-warn" />
+                <span className="mt-[5px] h-1 w-1 shrink-0 rounded-full bg-ink-3" />
                 {tx(`warnings.${w.code}`, w.code, w as Record<string, string | number>)}
               </li>
             ))}

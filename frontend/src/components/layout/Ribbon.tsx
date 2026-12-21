@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { isoDate } from "../../lib/format";
 import type { Timeframe } from "../../lib/types";
 import { useApp } from "../../store/app";
+import { basketProblem, portfolioTimeframe, runPortfolio, usePortfolio } from "../../store/portfolio";
 import { Button, IconButton } from "../ui/Button";
 import { Segmented } from "../ui/Field";
 import { MenuItem, Popover } from "../ui/Overlay";
@@ -70,13 +71,24 @@ export function Ribbon() {
   };
 
   const showRunControls = view === "backtest" || view === "optimize" || view === "compare";
+  // Portfolio: no single symbol, daily or weekly bars only, and the main action runs the basket.
+  const isPortfolio = view === "portfolio";
+  const pfRunning = usePortfolio((s) => s.running);
+  const pfProblem = usePortfolio((s) => basketProblem(s.assets));
+  const pfTimeframes = timeframes.filter((tf) => tf.value === "1d" || tf.value === "1wk");
 
   return (
     <header className="glass relative z-30 flex h-12 shrink-0 items-center gap-2 border-x-0 border-t-0 px-3">
-      {showRunControls && (
+      {(showRunControls || isPortfolio) && (
         <>
-          <SymbolPicker value={config.symbol} onChange={(symbol) => setConfig({ symbol })} className="w-56" />
-          <Segmented value={config.timeframe} onChange={(timeframe) => setConfig({ timeframe })} options={timeframes} />
+          {isPortfolio ? (
+            <Segmented value={portfolioTimeframe(config.timeframe)} onChange={(timeframe) => setConfig({ timeframe })} options={pfTimeframes} />
+          ) : (
+            <>
+              <SymbolPicker value={config.symbol} onChange={(symbol) => setConfig({ symbol })} className="w-56" />
+              <Segmented value={config.timeframe} onChange={(timeframe) => setConfig({ timeframe })} options={timeframes} />
+            </>
+          )}
           <Divider />
           <div className="flex min-w-0 items-center gap-1.5">
             <CalendarRange className="h-3.5 w-3.5 shrink-0 text-ink-3" />
@@ -158,17 +170,32 @@ export function Ribbon() {
         </IconButton>
       </div>
       <Divider />
-      <Button
-        variant="primary"
-        icon={<Play className="h-3 w-3" fill="currentColor" />}
-        loading={running}
-        kbd="Ctrl R"
-        onClick={() => runBacktest()}
-        disabled={engine !== "online"}
-        className="min-w-40"
-      >
-        {running ? t("ribbon.running") : t("ribbon.run")}
-      </Button>
+      {isPortfolio ? (
+        <Button
+          variant="primary"
+          icon={<Play className="h-3 w-3" fill="currentColor" />}
+          loading={pfRunning}
+          kbd="Ctrl R"
+          onClick={() => void runPortfolio()}
+          disabled={engine !== "online" || !!pfProblem}
+          title={pfProblem ? t(`portfolio.problems.${pfProblem}`) : undefined}
+          className="min-w-40"
+        >
+          {pfRunning ? t("ribbon.running") : t("portfolio.run")}
+        </Button>
+      ) : (
+        <Button
+          variant="primary"
+          icon={<Play className="h-3 w-3" fill="currentColor" />}
+          loading={running}
+          kbd="Ctrl R"
+          onClick={() => runBacktest()}
+          disabled={engine !== "online"}
+          className="min-w-40"
+        >
+          {running ? t("ribbon.running") : t("ribbon.run")}
+        </Button>
+      )}
     </header>
   );
 }

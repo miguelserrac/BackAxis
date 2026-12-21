@@ -12,6 +12,7 @@ import pytest
 from backaxis import analytics, assets, builder, user_strategies
 from backaxis.config import set_data_dir
 from backaxis.data.cache import SCHEMA, SCHEMA_VERSION, Store
+from backaxis.data.providers import DataError
 from backaxis.engine import EngineConfig, simulate
 from backaxis.metrics import compute_metrics
 from backaxis.portfolio import run_portfolio
@@ -220,6 +221,61 @@ def test_portfolio_equal_weight_buy_and_hold(store):
     assert res["equity"][-1] == pytest.approx(expected, rel=1e-6)
     assert res["correlation"][0][0] == pytest.approx(1.0)
     assert sum(c["risk_contribution_pct"] for c in res["components"]) == pytest.approx(100.0)
+
+
+def _portfolio_md(store, *names):
+    from backaxis.data import MarketData
+
+    frames = {name: make_ohlcv(400, seed=i + 1, start="2019-01-01") for i, name in enumerate(names)}
+
+    class Router:
+        def __call__(self, symbol, tf, s, e):
+            if symbol not in frames:
+                raise DataError(f"No data for {symbol}")
+            return FakeFetcher(frames[symbol])(symbol, tf, s, e)
+
+    return MarketData(store, fetchers={"yfinance": Router()}), frames
+
+
+def test_portfolio_duplicate_tickers_merge_manual_weights(store):
+    md, frames = _portfolio_md(store, "AAA", "BBB")
+    common = dict(weighting="manual", rebalance="none", start="2019-01-01", end="2020-02-04", commission_pct=0, slippage_pct=0, benchmark=None)
+    # "AAA" twice (once in lower case): the rows merge into one 20 % component instead of
+    # silently falling back to equal weights.
+    res = run_portfolio(md, PortfolioRequest(symbols=["AAA", "BBB", "aaa"], weights=[10, 80, 10], **common))
+    assert res["symbols"] == ["AAA", "BBB"]
+    assert [round(c["avg_weight_pct"], 6) for c in res["components"]] == [20.0, 80.0]
+    a, b = frames["AAA"]["close"], frames["BBB"]["close"]
+    expected = 10_000 * (0.2 * a.iloc[-1] / a.iloc[0] + 0.8 * b.iloc[-1] / b.iloc[0])
+    assert res["equity"][-1] == pytest.approx(expected, rel=1e-6)
+    assert [w["code"] for w in res["warnings"]] == ["duplicate_symbol"]
+    assert res["warnings"][0]["symbol"] == "AAA"
+
+
+def test_portfolio_rejects_mismatched_or_empty_manual_weights(store):
+    md, _ = _portfolio_md(store, "AAA", "BBB")
+    common = dict(weighting="manual", start="2019-01-01", end="2020-02-04", benchmark=None)
+    with pytest.raises(ValueError, match="one weight per asset"):
+        run_portfolio(md, PortfolioRequest(symbols=["AAA", "BBB"], weights=[100], **common))
+    with pytest.raises(ValueError, match="one weight per asset"):
+        run_portfolio(md, PortfolioRequest(symbols=["AAA", "BBB"], **common))
+    with pytest.raises(ValueError, match="add up to zero"):
+        run_portfolio(md, PortfolioRequest(symbols=["AAA", "BBB"], weights=[0, 0], **common))
+    # Automatic schemes ignore stray weights.
+    res = run_portfolio(md, PortfolioRequest(symbols=["AAA", "BBB"], weights=[100], weighting="equal", rebalance="none",
+                                             start="2019-01-01", end="2020-02-04", benchmark=None))
+    assert [round(c["avg_weight_pct"], 6) for c in res["components"]] == [50.0, 50.0]
+
+
+def test_portfolio_benchmark_symbol_only_when_its_curve_exists(store):
+    md, _ = _portfolio_md(store, "AAA", "BBB")
+    common = dict(weighting="inverse_vol", start="2019-01-01", end="2020-02-04")
+    ok = run_portfolio(md, PortfolioRequest(symbols=["AAA"], benchmark="BBB", **common))
+    assert ok["benchmark_symbol"] == "BBB" and ok["benchmark"] is not None
+    missing = run_portfolio(md, PortfolioRequest(symbols=["AAA", "BBB"], benchmark="ZZZ", **common))
+    # The KPI then falls back to the components' buy & hold and must not be labelled "ZZZ".
+    assert missing["benchmark"] is None and missing["benchmark_symbol"] is None
+    assert len(missing["correlation"]) == 2 and missing["rebalances"] > 0
 
 
 # -------------------------------------------------------------------- storage

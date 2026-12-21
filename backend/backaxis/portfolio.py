@@ -44,10 +44,50 @@ def _rebalance_flags(index: pd.DatetimeIndex, rule: str) -> np.ndarray:
     return flags
 
 
+def merge_duplicates(symbols: list[str], weights: list[float] | None) -> tuple[list[str], list[float] | None, list[str]]:
+    """Collapse repeated tickers (case-insensitive) into one component.
+
+    Manual weights of the repeated rows are added together, so a basket such as
+    ``QQQ 10 / GLD 80 / QQQ 10`` keeps its intent (QQQ 20 %, GLD 80 %) instead of
+    silently falling back to equal weights. Returns the unique symbols (first
+    spelling kept), their weights and the tickers that were merged.
+    """
+    if weights is not None and len(weights) != len(symbols):
+        raise ValueError(tr("Manual weighting needs one weight per asset ({weights} weights for {symbols} assets)",
+                            weights=len(weights), symbols=len(symbols)))
+    order: dict[str, int] = {}
+    unique: list[str] = []
+    merged_w: list[float] = []
+    dups: list[str] = []
+    for i, raw in enumerate(symbols):
+        sym = raw.strip()
+        if not sym:
+            continue
+        key = sym.upper()
+        w = float(weights[i]) if weights is not None else 0.0
+        if key in order:
+            if key not in dups:
+                dups.append(key)
+            merged_w[order[key]] += max(w, 0.0)
+            continue
+        order[key] = len(unique)
+        unique.append(sym)
+        merged_w.append(max(w, 0.0))
+    return unique, (merged_w if weights is not None else None), dups
+
+
 def run_portfolio(md: MarketData, req: PortfolioRequest) -> dict:
     log = RunLog()
     t0 = time.perf_counter()
-    symbols = list(dict.fromkeys(s.strip() for s in req.symbols if s.strip()))
+    manual_weights = req.weights if req.weighting == "manual" else None
+    if req.weighting == "manual" and not req.weights:
+        raise ValueError(tr("Manual weighting needs one weight per asset ({weights} weights for {symbols} assets)",
+                            weights=0, symbols=len(req.symbols)))
+    symbols, manual_weights, duplicates = merge_duplicates(req.symbols, manual_weights)
+    if not symbols:
+        raise ValueError(tr("Add at least one asset to the portfolio"))
+    if manual_weights is not None and sum(manual_weights) <= 0:
+        raise ValueError(tr("Manual weights add up to zero"))
     ctx = contextvars.copy_context()
 
     def load(sym: str):
@@ -64,6 +104,10 @@ def run_portfolio(md: MarketData, req: PortfolioRequest) -> dict:
     fx = FxConverter(md, req.timeframe, req.start, req.end, log)
     conversions = []
     warnings: list[dict] = []
+    for key in duplicates:
+        msg = tr("{symbol} appears more than once; its rows were merged into one component", symbol=key)
+        log.warn(msg)
+        warnings.append({"code": "duplicate_symbol", "symbol": key, "message": msg})
     for sym in symbols:
         converted, conv = fx.convert(sym, frames[sym], currencies[sym], base_ccy)
         frames[sym] = converted.dropna()
@@ -92,9 +136,9 @@ def run_portfolio(md: MarketData, req: PortfolioRequest) -> dict:
     px = prices.to_numpy()
     rets = prices.pct_change().fillna(0.0)
 
-    if req.weighting == "manual" and req.weights and len(req.weights) == len(symbols):
-        manual = np.clip(np.asarray(req.weights, dtype=float), 0, None)
-        manual = manual / manual.sum() if manual.sum() > 0 else np.full(k, 1 / k)
+    if manual_weights is not None:
+        manual = np.asarray(manual_weights, dtype=float)
+        manual = manual / manual.sum()
     else:
         manual = np.full(k, 1 / k)
 
@@ -197,7 +241,8 @@ def run_portfolio(md: MarketData, req: PortfolioRequest) -> dict:
         "equity": np.round(equity[keep], 2).tolist(),
         "growth": {sym: growth[sym].tolist() for sym in symbols},
         "benchmark": None if bench_curve is None else np.round(bench_curve.to_numpy()[keep], 2).tolist(),
-        "benchmark_symbol": req.benchmark,
+        # Only named when its curve exists; otherwise the KPI is the components' equal-weight buy & hold.
+        "benchmark_symbol": req.benchmark if bench_curve is not None else None,
         "metrics": metrics,
         "components": components,
         "correlation": corr.tolist(),
