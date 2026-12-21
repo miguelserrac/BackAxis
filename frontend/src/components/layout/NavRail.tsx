@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Blocks, Database, GitCompareArrows, Grid3x3, LayoutDashboard, PanelLeft, PieChart, Settings } from "lucide-react";
+import { Blocks, Database, GitCompareArrows, Grid3x3, LayoutDashboard, NotebookPen, PanelLeft, PieChart, Radar, Settings } from "lucide-react";
 import { motion } from "motion/react";
 import { useT, type TKey } from "../../i18n";
 import { useApp, type View } from "../../store/app";
@@ -10,6 +10,8 @@ const ITEMS: { view: View; label: TKey; short: TKey; icon: typeof LayoutDashboar
   { view: "optimize", label: "nav.optimize", short: "nav.optimize", icon: Grid3x3, key: "3" },
   { view: "portfolio", label: "navPro.portfolio", short: "navPro.portfolio", icon: PieChart, key: "4" },
   { view: "builder", label: "navPro.builder", short: "navPro.builderShort", icon: Blocks, key: "5" },
+  { view: "scanner", label: "navDaily.scanner", short: "navDaily.scanner", icon: Radar, key: "8" },
+  { view: "paper", label: "navDaily.paper", short: "navDaily.paperShort", icon: NotebookPen, key: "9" },
   { view: "data", label: "nav.data", short: "nav.dataShort", icon: Database, key: "6" },
 ];
 

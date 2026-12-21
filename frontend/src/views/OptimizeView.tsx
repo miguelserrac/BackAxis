@@ -15,6 +15,8 @@ import { buildRequest, useApp } from "../store/app";
 import { PopOutButton } from "../components/windows/PopOutButton";
 import { JobProgress } from "../components/ui/JobProgress";
 import { useJob } from "../hooks/useJob";
+import { LONG_RUN_MS } from "../lib/constants";
+import { notify } from "../lib/notify";
 
 const METRICS: { value: keyof CellMetrics; f: (v: number | null) => string; diverging: boolean }[] = [
   { value: "sharpe", f: (v) => fmt.num(v), diverging: true },
@@ -207,11 +209,20 @@ export function OptimizeView() {
         if (!res) return cancelled();
         set({ result: res, running: false });
         log("optimize", res.log);
+        if (res.elapsed_ms >= LONG_RUN_MS) {
+          const best = res.best?.metrics?.[res.metric as keyof NonNullable<typeof res.best>["metrics"]];
+          void notify("jobs", tr.t("notifications.messages.optimizeDone"), tr.t("notifications.messages.optimizeBody", {
+            n: res.combinations, s: fmt.num(res.elapsed_ms / 1000, 1), metric: tr.tx(`optimize.metricLabels.${res.metric}`, res.metric), value: fmt.num(best ?? null),
+          }));
+        }
       } else {
         const res = await job.run((id) => api.walkForward(base, x, yAxis, metric, folds, trainPct / 100, wfaMode, id));
         if (!res) return cancelled();
         set({ wfa: res, running: false });
         log("optimize", res.log);
+        if (res.elapsed_ms >= LONG_RUN_MS) {
+          void notify("jobs", tr.t("notifications.messages.wfaDone"), tr.t("notifications.messages.wfaBody", { n: res.folds.length, wfe: fmt.num(res.wfe_pct ?? null, 1) }));
+        }
       }
     } catch (e) {
       set({ running: false });

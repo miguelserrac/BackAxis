@@ -3,6 +3,7 @@ import { esPro } from "./es_pro";
 import { esMcp } from "./es_mcp";
 import { esWindows } from "./es_windows";
 import { esRobust } from "./es_robust";
+import { esDaily } from "./es_daily";
 
 /** Diccionario en español (castellano). Debe tener exactamente las mismas claves que `en`. */
 export const es: Dictionary = {
@@ -10,6 +11,7 @@ export const es: Dictionary = {
   ...esWindows,
   ...esMcp,
   ...esRobust,
+  ...esDaily,
   common: {
     backtest: "Backtest",
     buyHold: "Buy & Hold",
@@ -69,6 +71,7 @@ export const es: Dictionary = {
       Future: "Futuro",
       Crypto: "Cripto",
       Cached: "En caché",
+      Demo: "Demo (sintético)",
       Etf: "ETF",
       Cryptocurrency: "Cripto",
       Currency: "Divisa",

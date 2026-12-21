@@ -1,18 +1,30 @@
 name: CI
 
+# Quality gate for every change to main and every pull request. Releases are
+# built separately by build-windows.yml (tags v*), so this workflow never pays
+# for a Windows installer build.
 on:
   push:
-    branches: ["**"]
-    tags-ignore: ["v*"]
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   engine:
     name: Engine tests (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
-        python: ["3.11", "3.12"]
+        python: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,13 +32,19 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: backend/requirements-dev.txt
-      - run: python -m pip install -r backend/requirements-dev.txt
-      - run: python -m pytest
+      - name: Install dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Golden reconciliation tests
+        run: python -m pytest tests/test_golden.py
+        working-directory: backend
+      - name: Full test suite
+        run: python -m pytest
         working-directory: backend
 
   frontend:
     name: Frontend typecheck & build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,12 +54,20 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
-      - run: npm run build
+      - name: Typecheck
+        run: npx tsc --noEmit
+        working-directory: frontend
+      - name: Production build
+        run: npm run build
         working-directory: frontend
 
   shell:
-    name: Desktop shell (cargo check)
+    # Linux is enough to type-check and lint the Rust shell (the code is
+    # platform-neutral apart from cfg(windows) helpers); the Windows toolchain
+    # only runs in the release workflow.
+    name: Desktop shell (cargo check & clippy)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install system libraries
@@ -49,10 +75,43 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
       - name: Prepare frontend dist placeholder
         run: mkdir -p frontend/dist && echo '<!doctype html>' > frontend/dist/index.html
-      - run: cargo check --locked
+      - run: cargo check --locked --all-targets
         working-directory: src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: src-tauri
+
+  metadata:
+    name: Repository metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate CITATION.cff against the CFF 1.2.0 schema
+        run: |
+          python -m pip install pyyaml jsonschema
+          curl -sSfL -o cff-schema.json https://raw.githubusercontent.com/citation-file-format/citation-file-format/1.2.0/schema.json
+          python - <<'PY'
+          import json, yaml, jsonschema
+          data = yaml.safe_load(open("CITATION.cff", encoding="utf-8"))
+          data["date-released"] = str(data["date-released"])
+          jsonschema.validate(data, json.load(open("cff-schema.json")), format_checker=jsonschema.FormatChecker())
+          print("CITATION.cff is valid")
+          PY
+      - name: Validate workflow and Dependabot YAML
+        run: |
+          python - <<'PY'
+          import pathlib, yaml
+          for f in [*pathlib.Path(".github/workflows").glob("*.yml"), pathlib.Path(".github/dependabot.yml")]:
+              yaml.safe_load(f.read_text(encoding="utf-8"))
+              print("ok", f)
+          PY

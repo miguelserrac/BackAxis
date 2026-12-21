@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS settings (
 """
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 #: SQLite busy timeout in milliseconds (waits for a concurrent writer instead of failing).
 BUSY_TIMEOUT_MS = 10_000
 #: Pre-migration backups kept next to the database.
@@ -162,6 +162,38 @@ def _columns(con: sqlite3.Connection, table: str) -> set[str]:
     return {r[1] for r in con.execute(f"PRAGMA table_info({table})").fetchall()}
 
 
+PAPER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS paper_trades (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol              TEXT    NOT NULL,
+    strategy            TEXT    NOT NULL DEFAULT '',
+    reference           TEXT    NOT NULL DEFAULT '',
+    direction           INTEGER NOT NULL DEFAULT 1 CHECK (direction IN (1, -1)),
+    signal_time         INTEGER,
+    signal_price        REAL,
+    entry_time          INTEGER,
+    entry_price         REAL,
+    quantity            REAL    NOT NULL DEFAULT 0,
+    stop_loss           REAL,
+    take_profit         REAL,
+    exit_time           INTEGER,
+    exit_price          REAL,
+    fees                REAL    NOT NULL DEFAULT 0,
+    expected_return_pct REAL,
+    notes               TEXT    NOT NULL DEFAULT '',
+    source              TEXT    NOT NULL DEFAULT 'manual',
+    created_at          INTEGER NOT NULL,
+    updated_at          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS paper_trades_symbol ON paper_trades (symbol);
+"""
+
+PAPER_FIELDS = (
+    "symbol", "strategy", "reference", "direction", "signal_time", "signal_price", "entry_time", "entry_price",
+    "quantity", "stop_loss", "take_profit", "exit_time", "exit_price", "fees", "expected_return_pct", "notes", "source",
+)
+
+
 def needs_migration(con: sqlite3.Connection) -> int | None:
     """Current schema version of an existing database that must be migrated, else None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
@@ -201,6 +233,10 @@ def migrate(con: sqlite3.Connection) -> None:
         )
     if version < 3 and "adjustment" not in _columns(con, "series_meta"):
         con.execute(f"ALTER TABLE series_meta ADD COLUMN adjustment TEXT NOT NULL DEFAULT '{TOTAL_RETURN}'")
+    if version < 4:
+        if "repro" not in _columns(con, "backtests"):
+            con.execute("ALTER TABLE backtests ADD COLUMN repro TEXT NOT NULL DEFAULT '{}'")
+        con.executescript(PAPER_SCHEMA)
     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
@@ -405,6 +441,7 @@ class Store:
             series = con.execute("SELECT COUNT(*), COUNT(DISTINCT symbol) FROM series_meta").fetchone()
             candles = con.execute("SELECT COUNT(*) FROM candles").fetchone()[0]
             snapshots = con.execute("SELECT COUNT(*) FROM backtests").fetchone()[0]
+            paper_trades = con.execute("SELECT COUNT(*) FROM paper_trades").fetchone()[0]
             journal = con.execute("PRAGMA journal_mode").fetchone()[0]
             version = con.execute("PRAGMA user_version").fetchone()[0]
         return {
@@ -414,6 +451,7 @@ class Store:
             "cached_tickers": int(series[1]),
             "candles": int(candles),
             "snapshots": int(snapshots),
+            "paper_trades": int(paper_trades),
             "db_size_bytes": self.file_size(),
             "backups": [p.name for p in list_backups(self.path)],
         }
@@ -427,7 +465,7 @@ class Store:
         return total
 
     # ------------------------------------------------- backtests / snapshots
-    _BT_COLS = "id, name, created_at, request, summary, tags, notes, curve"
+    _BT_COLS = "id, name, created_at, request, summary, tags, notes, curve, repro"
 
     @staticmethod
     def _bt_row(r: tuple, with_curve: bool = True) -> dict:
@@ -439,18 +477,19 @@ class Store:
             "summary": json.loads(r[4]),
             "tags": json.loads(r[5] or "[]"),
             "notes": r[6] or "",
+            "repro": json.loads(r[8] or "{}"),
         }
         if with_curve:
             out["curve"] = json.loads(r[7] or "[]")
         return out
 
     def save_backtest(self, name: str, request: dict, summary: dict, tags: list[str] | None = None,
-                      notes: str = "", curve: list | None = None) -> int:
+                      notes: str = "", curve: list | None = None, repro: dict | None = None) -> int:
         with self._write() as con:
             cur = con.execute(
-                "INSERT INTO backtests (name, created_at, request, summary, tags, notes, curve) VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO backtests (name, created_at, request, summary, tags, notes, curve, repro) VALUES (?,?,?,?,?,?,?,?)",
                 (name, int(time.time()), json.dumps(request), json.dumps(summary), json.dumps(tags or []), notes,
-                 json.dumps(curve or [])),
+                 json.dumps(curve or []), json.dumps(repro or {})),
             )
             return int(cur.lastrowid)
 
@@ -540,9 +579,10 @@ class Store:
             "custom_strategies": [{"name": c["name"], "spec": c["spec"]} for c in self.list_custom_strategies()],
             "watchlists": [{"name": w["name"], "symbols": w["symbols"]} for w in self.list_watchlists()],
             "snapshots": [
-                {k: b[k] for k in ("name", "created_at", "request", "summary", "tags", "notes", "curve")}
+                {k: b[k] for k in ("name", "created_at", "request", "summary", "tags", "notes", "curve", "repro")}
                 for b in self.list_backtests(with_curve=True)
             ],
+            "paper_trades": [{k: t[k] for k in PAPER_FIELDS} for t in self.list_paper_trades()],
         }
 
     def import_backup(self, data: dict, replace: bool = False) -> dict:
@@ -553,6 +593,7 @@ class Store:
                 con.execute("DELETE FROM custom_strategies")
                 con.execute("DELETE FROM watchlists")
                 con.execute("DELETE FROM backtests")
+                con.execute("DELETE FROM paper_trades")
         if isinstance(data.get("settings"), dict):
             self.update_settings(data["settings"])
         for c in data.get("custom_strategies", []):
@@ -561,12 +602,47 @@ class Store:
             self.save_watchlist(str(w["name"]), list(w.get("symbols", [])))
         for b in data.get("snapshots", []):
             self.save_backtest(str(b["name"]), b.get("request", {}), b.get("summary", {}), b.get("tags", []),
-                               b.get("notes", ""), b.get("curve", []))
+                               b.get("notes", ""), b.get("curve", []), b.get("repro", {}))
+        for t in data.get("paper_trades", []):
+            self.save_paper_trade({k: t.get(k) for k in PAPER_FIELDS if k in t})
         return {
             "custom_strategies": len(data.get("custom_strategies", [])),
             "watchlists": len(data.get("watchlists", [])),
             "snapshots": len(data.get("snapshots", [])),
+            "paper_trades": len(data.get("paper_trades", [])),
         }
+
+    # ------------------------------------------------------------ paper trades
+    def list_paper_trades(self) -> list[dict]:
+        cols = ", ".join(("id",) + PAPER_FIELDS + ("created_at", "updated_at"))
+        with self._conn() as con:
+            rows = con.execute(f"SELECT {cols} FROM paper_trades ORDER BY COALESCE(entry_time, signal_time, created_at), id").fetchall()
+        keys = ("id",) + PAPER_FIELDS + ("created_at", "updated_at")
+        return [dict(zip(keys, r)) for r in rows]
+
+    def get_paper_trade(self, tid: int) -> dict | None:
+        return next((t for t in self.list_paper_trades() if t["id"] == tid), None)
+
+    def save_paper_trade(self, values: dict, tid: int | None = None) -> int:
+        clean = {k: values.get(k) for k in PAPER_FIELDS if k in values}
+        clean.setdefault("strategy", "")
+        clean.setdefault("reference", "")
+        clean.setdefault("notes", "")
+        now = int(time.time())
+        with self._write() as con:
+            if tid is not None and con.execute("SELECT 1 FROM paper_trades WHERE id=?", (tid,)).fetchone():
+                sets = ", ".join(f"{k}=?" for k in clean)
+                con.execute(f"UPDATE paper_trades SET {sets}, updated_at=? WHERE id=?", (*clean.values(), now, tid))
+                return tid
+            cols = ", ".join(clean)
+            marks = ", ".join("?" for _ in clean)
+            cur = con.execute(f"INSERT INTO paper_trades ({cols}, created_at, updated_at) VALUES ({marks}, ?, ?)",
+                              (*clean.values(), now, now))
+            return int(cur.lastrowid)
+
+    def delete_paper_trade(self, tid: int) -> bool:
+        with self._write() as con:
+            return con.execute("DELETE FROM paper_trades WHERE id=?", (tid,)).rowcount > 0
 
     # ----------------------------------------------------------------- settings
     def get_settings(self) -> dict:

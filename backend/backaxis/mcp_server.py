@@ -269,6 +269,18 @@ def build_server(service: McpService) -> MCPServer:
         return _call(service, "run_walk_forward", service.run_walk_forward, **_without_none(args, keep=("y",)))
 
     @mcp.tool(annotations=COMPUTE)
+    def run_signal_scanner(
+        symbols: Annotated[list[str], Field(min_length=1, max_length=15, description="Assets to scan (max 15)")],
+        strategies: Annotated[list[StrategyChoice], Field(min_length=1, max_length=3, description="Strategies to evaluate (max 3)")],
+        timeframe: Timeframe = "1d",
+        only_active: Annotated[bool, Field(description="Return only rows with an entry or exit signal")] = False,
+    ) -> dict[str, Any]:
+        """Current signal (long entry, short entry, exit or none) of each strategy on the last closed bar of
+        each asset, with the EMA(200) trend regime and whether the data came from the cache or the network."""
+        return _call(service, "run_signal_scanner", service.run_signal_scanner, symbols=symbols,
+                     strategies=[s.model_dump() for s in strategies], timeframe=timeframe, only_active=only_active)
+
+    @mcp.tool(annotations=COMPUTE)
     def run_portfolio_backtest(
         symbols: Annotated[list[str], Field(min_length=1, max_length=10, description="Assets in the basket")],
         weights: Annotated[list[float] | None, Field(None, description="Manual weights, one per symbol (any scale)")] = None,

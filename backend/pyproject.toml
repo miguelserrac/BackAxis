@@ -29,6 +29,9 @@ Homepage = "https://github.com/miguelserrac/BackAxis"
 [tool.setuptools]
 packages = ["backaxis", "backaxis.data", "backaxis.engine"]
 
+[tool.setuptools.package-data]
+backaxis = ["sample_data/*.csv"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

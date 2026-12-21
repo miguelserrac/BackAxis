@@ -56,6 +56,8 @@ def classify(symbol: str) -> str:
     s = symbol.strip().upper()
     if s.startswith("CSV:"):
         return "equity"
+    if s.startswith("DEMO:"):  # bundled synthetic demonstration series
+        return "crypto" if "CRYPTO" in s else "index"
     if "/" in s:
         return "crypto"
     if s.endswith("=X"):
@@ -107,7 +109,7 @@ def market_timezone(symbol: str) -> str:
     """IANA time zone of the exchange session (``UTC`` for 24/7 crypto and for forex)."""
     s = symbol.strip().upper()
     cls = classify(s)
-    if cls in ("crypto", "forex") or s.startswith("CSV:"):
+    if cls in ("crypto", "forex") or s.startswith(("CSV:", "DEMO:")):
         return "UTC"
     if s in _INDEX_TZ:
         return _INDEX_TZ[s]
@@ -120,7 +122,7 @@ def market_timezone(symbol: str) -> str:
 def profile(symbol: str, last_price: float | None = None) -> AssetProfile:
     cls = classify(symbol)
     taker, maker, spread, slip, borrow, funding, days, bench = _DEFAULTS[cls]
-    cur = _currency(symbol, cls)
+    cur = "USD" if symbol.strip().upper().startswith("DEMO:") else _currency(symbol, cls)
     if cls == "forex":
         decimals = 3 if cur == "JPY" else 5
     elif cls == "crypto" and last_price is not None:
@@ -129,6 +131,8 @@ def profile(symbol: str, last_price: float | None = None) -> AssetProfile:
         decimals = 2
     if cls == "crypto" and "/" in symbol:
         bench = "BTC/USDT"
+    if symbol.strip().upper().startswith("DEMO:"):
+        bench = symbol.strip().upper()  # stays offline: the demo series is its own benchmark
     return AssetProfile(
         symbol=symbol,
         asset_class=cls,

@@ -20,14 +20,14 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from starlette.routing import Route
 
-from . import __version__, chart_indicators, diagnostics, jobs, registry, user_strategies
+from . import __version__, chart_indicators, diagnostics, jobs, paper, registry, repro, sample, user_strategies, webhooks
 from .assets import classify, profile
 from .backtest import run_backtest, run_compare
 from .builder import BuilderSpec, catalog, compile_spec
 from .data import DataError, MarketData, Store
 from .data.cache import split_key
 from .data.providers import POPULAR_SYMBOLS, TIMEFRAMES, search_online
-from .data.quality import BAD_TICK_SIGMA, inspect_series
+from .data.quality import EXTREME_SIGMA, inspect_series
 from .data.retry import NETWORK
 from .i18n import set_language, tr
 from .logbook import RunLog
@@ -35,6 +35,7 @@ from .mcp_settings import SETTINGS_FILE, McpSettingsStore, McpSettingsUpdate
 from .notify import EventHub
 from .optimizer import run_optimization
 from .portfolio import run_portfolio
+from .scanner import run_scan
 from .schemas import (
     BacktestRequest,
     CompareRequest,
@@ -42,7 +43,11 @@ from .schemas import (
     CustomStrategyRequest,
     IndicatorsRequest,
     MonteCarloRequest,
+    NotifyRequest,
     OptimizeRequest,
+    PaperTradeRequest,
+    ScanRequest,
+    WebhookTestRequest,
     PortfolioRequest,
     RestoreRequest,
     SaveBacktestRequest,
@@ -85,6 +90,12 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         if "md" not in state:
             state["md"] = market_data or MarketData(get_store())
         return state["md"]
+
+    # Webhook URLs and tokens are redacted from every log line from the start.
+    try:
+        webhooks.register_secrets(get_store().get_settings())
+    except Exception as exc:  # noqa: BLE001 - never block start-up
+        logger.warning("Could not register webhook secrets: %s", type(exc).__name__)
 
     # MCP settings live next to the cache database (the desktop shell reads the port from there).
     settings_path = Path(mcp_settings_path) if mcp_settings_path else Path(get_store().path).parent / SETTINGS_FILE
@@ -143,6 +154,10 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
     @app.exception_handler(DataError)
     async def _data_error(_, exc: DataError):
         return JSONResponse(status_code=422, content={"detail": str(exc), "offline": bool(getattr(exc, "offline", False))})
+
+    @app.exception_handler(webhooks.WebhookError)
+    async def _webhook_error(_, exc: webhooks.WebhookError):
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
 
     @app.exception_handler(jobs.JobCancelled)
     async def _cancelled(_, exc: jobs.JobCancelled):
@@ -204,7 +219,7 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         for sym in sorted(cached):
             if not ql or ql in sym.lower():
                 push({"symbol": sym, "name": "Cached series", "type": "Cached"})
-        for item in POPULAR_SYMBOLS:
+        for item in sample.catalog() + POPULAR_SYMBOLS:
             if not ql or ql in item["symbol"].lower() or ql in item["name"].lower():
                 push(item)
         if online and len(ql) >= 2 and len(results) < 8:
@@ -245,6 +260,58 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
         with job_manager.run("montecarlo", job_id):
             return monte_carlo(get_md(), req, get_store())
 
+    # ---------------------------------------------------------------- scanner
+    @app.post("/api/scanner")
+    def scanner(req: ScanRequest, job_id: str | None = JobId) -> dict:
+        symbols = list(req.symbols)
+        if req.watchlist_id is not None:
+            wl = next((w for w in get_store().list_watchlists() if w["id"] == req.watchlist_id), None)
+            if wl is None:
+                raise HTTPException(404, tr("Watchlist not found"))
+            symbols = list(dict.fromkeys(symbols + wl["symbols"]))
+        with job_manager.run("scanner", job_id):
+            return run_scan(get_md(), req, get_store(), symbols=symbols)
+
+    # ---------------------------------------------------------- paper trading
+    @app.get("/api/paper")
+    def paper_list() -> dict:
+        return paper.journal(get_store())
+
+    @app.post("/api/paper")
+    def paper_create(req: PaperTradeRequest) -> dict:
+        return {"id": get_store().save_paper_trade(req.model_dump())}
+
+    @app.put("/api/paper/{tid}")
+    def paper_update(tid: int, req: PaperTradeRequest) -> dict:
+        if get_store().get_paper_trade(tid) is None:
+            raise HTTPException(404, tr("Paper trade not found"))
+        return {"id": get_store().save_paper_trade(req.model_dump(), tid)}
+
+    @app.delete("/api/paper/{tid}")
+    def paper_delete(tid: int) -> dict:
+        if not get_store().delete_paper_trade(tid):
+            raise HTTPException(404, tr("Paper trade not found"))
+        return {"ok": True}
+
+    @app.get("/api/paper/export.csv")
+    def paper_export() -> Response:
+        rows = paper.journal(get_store())["trades"]
+        return Response(content=paper.to_csv(rows), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="backaxis_paper_trades.csv"'})
+
+    # ---------------------------------------------------------- notifications
+    @app.post("/api/notify")
+    def notify(req: NotifyRequest) -> dict:
+        """Forwards a UI event to the configured webhooks (background thread, never blocks)."""
+        return {"queued": webhooks.dispatch(get_store().get_settings(), req.event, req.title, req.body)}
+
+    @app.post("/api/notify/test")
+    def notify_test(req: WebhookTestRequest) -> dict:
+        settings = get_store().get_settings()
+        webhooks.register_secrets(settings)
+        results = webhooks.deliver(settings, "BackAxis", tr("Test notification from BackAxis"), only=req.channel)
+        return {"results": results, "configured": webhooks.channels(settings)}
+
     # ------------------------------------------------------------------- jobs
     @app.get("/api/jobs")
     def list_jobs() -> list[dict]:
@@ -279,8 +346,19 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
 
     @app.post("/api/backtests")
     def save_backtest(req: SaveBacktestRequest) -> dict:
-        bt_id = get_store().save_backtest(req.name, req.request.model_dump(), req.summary, req.tags, req.notes, req.curve)
+        bt_id = get_store().save_backtest(req.name, req.request.model_dump(), req.summary, req.tags, req.notes, req.curve,
+                                          req.repro)
         return {"id": bt_id}
+
+    @app.get("/api/backtests/data-check")
+    def backtests_data_check() -> dict:
+        """For each snapshot with a data fingerprint: does the cached history still match it? (no download)"""
+        out: dict[str, dict] = {}
+        for bt in get_store().list_backtests():
+            fp = (bt.get("repro") or {}).get("data")
+            if fp:
+                out[str(bt["id"])] = repro.check(get_md(), fp)
+        return out
 
     @app.get("/api/backtests/{bt_id}")
     def get_backtest(bt_id: int) -> dict:
@@ -366,13 +444,13 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
 
     @app.get("/api/cache/quality")
     def cache_quality(symbol: str = Query(..., min_length=1, max_length=80), timeframe: str = Query("1d"),
-                      bad_tick_sigma: float = Query(BAD_TICK_SIGMA, gt=1, le=100)) -> dict:
+                      extreme_sigma: float = Query(EXTREME_SIGMA, gt=1, le=100)) -> dict:
         """Integrity report of a cached series (``symbol`` is the cache key, e.g. ``AAPL#PR``)."""
         if timeframe not in TIMEFRAMES:
             raise HTTPException(422, tr("Unsupported timeframe '{timeframe}'. Use one of {options}", timeframe=timeframe, options=", ".join(TIMEFRAMES)))
         df = get_md().load_cached(symbol, timeframe)
         display, adj = split_key(symbol)
-        report = inspect_series(df, timeframe, classify(display), bad_tick_sigma=bad_tick_sigma)
+        report = inspect_series(df, timeframe, classify(display), extreme_sigma=extreme_sigma)
         return report | {"symbol": display, "key": symbol, "adjustment": adj, "timezone": profile(display).timezone}
 
     @app.delete("/api/cache/series")
@@ -449,7 +527,11 @@ def create_app(store: Store | None = None, market_data: MarketData | None = None
 
     @app.put("/api/settings")
     def put_settings(values: dict) -> dict:
-        return get_store().update_settings(values)
+        if values.get("webhook_discord_url"):
+            webhooks.validate_discord_url(str(values["webhook_discord_url"]))
+        updated = get_store().update_settings(values)
+        webhooks.register_secrets(updated)
+        return updated
 
     @app.post("/api/settings/reset")
     def reset_settings() -> dict:

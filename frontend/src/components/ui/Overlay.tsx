@@ -1,7 +1,10 @@
 import clsx from "clsx";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useT } from "../../i18n";
+
+const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Click-to-open popover anchored to its trigger; closes on outside click or Esc. */
 export function Popover({
@@ -66,13 +69,44 @@ export function MenuItem({ children, onClick, icon, active, hint }: { children: 
 }
 
 /** Modal dialog with a spring entrance and a dimmed backdrop. */
+/**
+ * Modal dialog: Escape closes it, focus moves inside on open (first field marked
+ * autoFocus, else the panel), Tab / Shift+Tab stay inside, and focus returns to
+ * the element that opened it.
+ */
 export function Dialog({ open, onClose, title, children, width = 480, footer }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; width?: number; footer?: ReactNode }) {
+  const { t } = useT();
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    const id = requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (panel && !panel.contains(document.activeElement)) panel.focus();
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      document.removeEventListener("keydown", onKey);
+      opener?.focus?.();
+    };
   }, [open, onClose]);
+  const trap = (e: ReactKeyboardEvent) => {
+    if (e.key !== "Tab" || !panelRef.current) return;
+    const items = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
   return (
     <AnimatePresence>
       {open && (
@@ -90,12 +124,18 @@ export function Dialog({ open, onClose, title, children, width = 480, footer }: 
             exit={{ opacity: 0, y: -8, scale: 0.98, transition: { duration: 0.12 } }}
             transition={{ type: "spring", stiffness: 520, damping: 34 }}
             style={{ width }}
-            className="glass max-h-[80vh] overflow-hidden rounded-[8px] shadow-pop"
+            className="glass max-h-[80vh] overflow-hidden rounded-[8px] shadow-pop outline-none"
             onMouseDown={(e) => e.stopPropagation()}
+            ref={panelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            tabIndex={-1}
+            onKeyDown={trap}
           >
             <div className="flex h-11 items-center justify-between border-b border-line px-4">
-              <div className="text-[13px] font-semibold text-ink">{title}</div>
-              <button onClick={onClose} className="text-ink-3 transition-colors hover:text-ink">
+              <div id={titleId} className="text-[13px] font-semibold text-ink">{title}</div>
+              <button onClick={onClose} aria-label={t("a11y.close")} title={t("a11y.close")} className="focus-ring rounded-[4px] text-ink-3 transition-colors hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
             </div>

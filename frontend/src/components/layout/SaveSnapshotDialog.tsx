@@ -56,6 +56,7 @@ export function SaveSnapshotDialog() {
         tags.split(",").map((x) => x.trim()).filter(Boolean),
         notes,
         curve,
+        result.reproducibility ?? {},
       );
       st.toast({ kind: "success", title: i18n().t("toast.saved"), body: name });
       setOpen(false);

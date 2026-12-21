@@ -111,12 +111,19 @@ export interface IntrabarInfo {
   sub_timeframe?: string | null;
 }
 
-export type QualityIssue = "duplicates" | "unsorted" | "missing" | "non_positive" | "ohlc_inconsistent" | "bad_ticks" | "gaps";
+export type StructuralIssue = "duplicates" | "unsorted" | "missing" | "non_positive" | "ohlc_inconsistent";
+export type InfoFinding = "extreme_moves" | "gaps";
+export type QualityIssue = StructuralIssue | InfoFinding;
+export type QualitySeverity = "ok" | "info" | "error";
 
 export interface DataQualitySummary {
-  severity: "ok" | "warn" | "error";
+  severity: QualitySeverity;
+  /** Structural errors only (extreme moves and gaps are informational). */
   total: number;
-  issues: Partial<Record<QualityIssue, number>>;
+  structural_errors: number;
+  issues: Partial<Record<StructuralIssue, number>>;
+  extreme_moves: number;
+  gaps: number;
   rows: number;
   calendar: "24/7" | "sessions" | null;
   max_gap_days: number;
@@ -131,23 +138,29 @@ export interface QualityReport {
   timeframe: string;
   asset_class: string;
   calendar: "24/7" | "sessions";
-  bad_tick_sigma: number;
+  extreme_sigma: number;
   first_ts: number | null;
   last_ts: number | null;
-  issues: Record<QualityIssue, number>;
+  issues: Record<StructuralIssue, number>;
+  informational: Record<InfoFinding, number>;
   samples: Record<QualityIssue, number[]>;
   total: number;
-  severity: "ok" | "warn" | "error";
+  structural_errors: number;
+  extreme_moves: number;
+  gaps: number;
+  severity: QualitySeverity;
   max_gap_days: number;
 }
 
 export interface DataStatus {
   offline: boolean;
+  /** A download failed and cached data was used instead. */
+  fetch_failed?: boolean;
   sources: Record<string, string>;
   adjustment: PriceAdjustment | null;
 }
 
-export type ResultNote = "survivorship_bias";
+export type ResultNote = "survivorship_bias" | "demo_data";
 
 export interface JobStatus {
   id: string;
@@ -333,6 +346,7 @@ export interface BacktestResult {
   log: LogEntry[];
   timing_ms: { data: number; engine: number };
   intrabar?: IntrabarInfo;
+  reproducibility?: Reproducibility;
   data_quality?: DataQualitySummary;
   data_status?: DataStatus;
   notes?: ResultNote[];
@@ -442,6 +456,8 @@ export interface MonteCarloResult {
   original: { return_pct: number; max_drawdown_pct: number };
   elapsed_ms: number;
   log: LogEntry[];
+  seed?: number;
+  reproducibility?: Reproducibility;
 }
 
 export interface PortfolioRequest {
@@ -602,6 +618,104 @@ export interface CachedSeries {
   size_bytes: number;
 }
 
+/** Reproducibility metadata stored with results and snapshots. */
+export interface Reproducibility {
+  app_version: string;
+  engine: string;
+  data: { data_hash: string; symbol: string; timeframe: string; adjustment: PriceAdjustment | null; bars: number; start: number | null; end: number | null };
+  intrabar_policy: IntrabarPolicy;
+  price_adjustment: PriceAdjustment | null;
+  costs: Record<string, number | string | null>;
+  seed: number | null;
+}
+
+export type ScanSignal = "long_entry" | "short_entry" | "exit" | "none";
+
+export interface ScanRow {
+  symbol: string;
+  timeframe: Timeframe;
+  asset_class: string;
+  strategy: string;
+  strategy_name: string;
+  params?: Record<string, ParamValue>;
+  ok: boolean;
+  error?: string;
+  signal?: ScanSignal;
+  bar_time?: number;
+  close?: number;
+  source?: "cache" | "network" | "offline";
+  regime?: "bull" | "bear" | null;
+  regime_aligned?: boolean | null;
+  bars?: number;
+}
+
+export interface ScanResult {
+  rows: ScanRow[];
+  scanned_at: number;
+  timeframe: Timeframe;
+  strategies: { id: string; name: string }[];
+  symbols: string[];
+  active: number;
+  errors: number;
+  elapsed_ms: number;
+  log: LogEntry[];
+}
+
+export interface PaperTrade {
+  id: number;
+  symbol: string;
+  strategy: string;
+  reference: string;
+  direction: 1 | -1;
+  signal_time: number | null;
+  signal_price: number | null;
+  entry_time: number | null;
+  entry_price: number | null;
+  quantity: number;
+  stop_loss: number | null;
+  take_profit: number | null;
+  exit_time: number | null;
+  exit_price: number | null;
+  fees: number;
+  expected_return_pct: number | null;
+  notes: string;
+  source: "manual" | "scanner" | "backtest";
+  status: "pending" | "open" | "closed";
+  slippage_drift_pct: number | null;
+  pnl: number | null;
+  return_pct: number | null;
+  unrealized_pnl: number | null;
+  mark_price: number | null;
+  live_drift_pct: number | null;
+}
+
+export type PaperTradeInput = Omit<PaperTrade, "id" | "status" | "slippage_drift_pct" | "pnl" | "return_pct" | "unrealized_pnl" | "mark_price" | "live_drift_pct">;
+
+export interface PaperJournal {
+  trades: PaperTrade[];
+  summary: {
+    capital: number;
+    trades: number;
+    open: number;
+    pending: number;
+    closed: number;
+    win_rate_pct: number | null;
+    net_pnl: number;
+    unrealized_pnl: number;
+    fees: number;
+    profit_factor: number | null;
+    avg_return_pct: number | null;
+    avg_slippage_drift_pct: number | null;
+    avg_live_drift_pct: number | null;
+    final_equity: number;
+    return_pct: number | null;
+    max_drawdown_pct: number;
+    curve: { time: number; equity: number }[];
+  };
+}
+
+export type NotifyEvent = "jobs" | "breakers" | "engine" | "scanner";
+
 export interface SavedBacktest {
   id: number;
   name: string;
@@ -611,6 +725,7 @@ export interface SavedBacktest {
   tags: string[];
   notes: string;
   curve?: [number, number][];
+  repro?: Partial<Reproducibility>;
 }
 
 export interface Settings {
@@ -621,6 +736,12 @@ export interface Settings {
   crypto_exchange: string;
   crypto_fallback_exchanges?: string[];
   theme: "light" | "dark";
+  notify_events?: Partial<Record<NotifyEvent, boolean>>;
+  notify_desktop?: boolean;
+  webhook_enabled?: boolean;
+  webhook_discord_url?: string;
+  webhook_telegram_token?: string;
+  webhook_telegram_chat_id?: string;
 }
 
 export interface SymbolHit {

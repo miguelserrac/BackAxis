@@ -1,7 +1,7 @@
 /** UI-level window actions: titles, opening workspaces and popping panels out / back in. */
 import { i18n } from "../i18n";
 import { PANELS, type PanelKind } from "../components/windows/panels";
-import { useApp, workspaceSnapshot, type View } from "../store/app";
+import { useApp, workspaceSnapshot, type Config, type View } from "../store/app";
 import { useWindows } from "../store/windows";
 import { bringAllToFront, closePanelWindow, focusWindow, multiWindow, openPanelWindow, openWorkspaceWindow, quitApp, windowLabel } from "./windowing";
 
@@ -13,6 +13,8 @@ const VIEW_KEYS: Record<View, string> = {
   builder: "navPro.builder",
   data: "nav.data",
   settings: "nav.settings",
+  scanner: "navDaily.scanner",
+  paper: "navDaily.paper",
 };
 
 const tfLabel = (tf: string) => (tf === "1wk" ? "1W" : tf.toUpperCase());
@@ -44,6 +46,19 @@ export async function newWorkspaceWindow() {
   if (!multiWindow) return;
   try {
     await openWorkspaceWindow(workspaceTitle(), workspaceSnapshot());
+  } catch (e) {
+    failed(e);
+  }
+}
+
+/** Opens a new workspace window on the Backtest module with `patch` applied to this window's configuration. */
+export async function openInNewWorkspace(patch: Partial<Config>) {
+  if (!multiWindow) return;
+  const snap = workspaceSnapshot();
+  const state = { ...snap.state, view: "backtest" as View, config: { ...snap.state.config, ...patch } };
+  const tf = state.config.timeframe;
+  try {
+    await openWorkspaceWindow(`BackAxis — ${state.config.symbol} · ${tf === "1wk" ? "1W" : tf.toUpperCase()}`, { ...snap, state });
   } catch (e) {
     failed(e);
   }

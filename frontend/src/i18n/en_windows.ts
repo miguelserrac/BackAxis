@@ -36,6 +36,8 @@ export const enWindows = {
       optimize: "Optimize",
       portfolio: "Portfolio",
       builder: "Strategy Builder",
+      scanner: "Signal Scanner",
+      paper: "Paper Trading",
     } as Record<string, string>,
   },
 };

@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to BackAxis are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+No git tags have been published yet: `0.1.0` is the version declared in every
+manifest, and everything after the initial release is listed under *Unreleased*
+until the next tagged release.
+
+## [Unreleased]
+
+### Added
+- **Signal Scanner** (Ctrl+8): current signal of up to six strategies on the last closed bar of every asset in a watchlist or quick list, with trend regime, cache/network source, sorting, filters, one-click Backtest / new window / Paper Trading, job cancellation and a `run_signal_scanner` MCP tool.
+- **Paper Trading** journal (Ctrl+9) backed by SQLite: simulated trades with slippage drift, live drift against the backtest, paper equity curve and CSV export (with spreadsheet formula-injection guard). No broker connection.
+- **Notifications**: native desktop notifications (official Tauri notification plugin, in-app fallback) and optional Discord / Telegram webhooks for long runs, circuit breakers, engine failures and new scanner signals, configurable per event with a *Send test* action.
+- **Reproducibility**: deterministic `data_hash` of the candles behind every result, app/engine version, intrabar policy, costs and Monte Carlo seed in results, snapshots, the tearsheet and CSV exports; fixed or random Monte Carlo seed persisted with the workspace; snapshots flag *Data updated since this capture*.
+- Bundled **synthetic demo dataset** (`DEMO:INDEX`, `DEMO:CRYPTO`) and a dismissible three-step **getting-started guide** with *Load sample & run*, available again from Settings.
+- **Golden reconciliation tests** with hand-computed results (t → t+1 fills, percentage and minimum commissions, slippage, gaps through stops, stop and target in one bar, P&L, equity, drawdown, win rate, profit factor, Sharpe, Sortino).
+- `docs/methodology.md`, `SECURITY.md`, `CITATION.cff`, this changelog and Dependabot configuration.
+- Financial disclaimer in the README, the HTML/PDF tearsheet and Settings → About.
+
+### Changed
+- Data integrity now separates **structural errors** (duplicates, ordering, NaN, non-positive prices, OHLC inconsistencies), the only findings counted as issues, from **informational** findings: **extreme moves** (formerly reported as bad ticks) and calendar gaps.
+- The result chart shows a compact monochrome **ⓘ Assumptions** chip; the warning tone is reserved for structural errors, failed downloads and offline data. The popover lists intrabar policy, price adjustment, structural integrity, extreme volatility, data source and reproducibility on separate lines.
+- CI runs on pushes to `main` and on pull requests: Python 3.11–3.13 tests (golden tests first), `tsc --noEmit` and the production build, `cargo check` and `cargo clippy -D warnings`, and `CITATION.cff` validation.
+- Accessibility: secondary text meets WCAG AA contrast in light and dark themes, a visible `:focus-visible` outline uses the accent color, dialogs trap focus and restore it on close, and icon-only buttons carry translated labels.
+- SQLite schema v4 (automatic backup before migrating): snapshot reproducibility metadata and the paper-trading table.
+
+### Added (earlier work since 0.1.0)
+- Explicit intrabar policy (conservative, optimistic, lower timeframe) for stops and targets touched in the same bar; Total Return / Price Return selector with separate cache keys; survivorship-bias note.
+- Historical FX normalization for multi-currency portfolios; data integrity inspector; exchange-clock session filters.
+- Provider retries with backoff and jitter, backup crypto exchanges and offline serving of cached data.
+- Cancellable long jobs with real progress; engine watchdog with automatic and manual restarts; rotating logs and a sanitized diagnostics `.zip`; error boundaries.
+- Local MCP server (Streamable HTTP and stdio) with live UI sync; native multi-window workspaces and pop-out panels.
+- Professional workstation interface, event-driven engine and validation suite (walk-forward, Monte Carlo, portfolio, Strategy Builder, Python plugins).
+- Native auto-updater with stable and pre-release channels; editorial redesign, EN/ES localization and accent theming.
+- SQLite WAL with serialized writes, busy timeout and a backup before every schema migration.
+
+### Security
+- Webhook URLs, Telegram bot tokens and chat IDs are redacted from every log line and from the diagnostics `.zip`; webhook deliveries never echo them in errors.
+
+## [0.1.0] - 2026-12-20
+
+### Added
+- Initial release of BackAxis: Tauri v2 desktop shell, Python engine sidecar with automatic market data (Yahoo Finance, ccxt) and SQLite cache, vectorized backtesting with next-bar execution, metrics, optimization and strategy comparison.
+
+[Unreleased]: https://github.com/miguelserrac/BackAxis/commits/main
+[0.1.0]: https://github.com/miguelserrac/BackAxis/commit/1ed3b84

@@ -1,0 +1,272 @@
+# BackAxis methodology
+
+This document describes, at formula level, how BackAxis turns candles and a
+strategy into trades, equity and metrics. It is the reference for the golden
+reconciliation tests in `backend/tests/test_golden.py`: any change to these
+rules is a change of the execution model and must update both.
+
+BackAxis is an analytical and educational tool. Nothing here is financial
+advice; backtests are simulations on historical data and do not guarantee
+future results.
+
+---
+
+## 1. Data
+
+### 1.1 Sources and storage
+
+| Source | Symbols | Notes |
+| --- | --- | --- |
+| Yahoo Finance (`yfinance`) | stocks, ETFs, indices, forex, futures (`AAPL`, `SPY`, `^GSPC`, `EURUSD=X`, `GC=F`) | 15-minute bars for the last 60 days, hourly bars for the last 730 days; 4-hour bars are resampled from hourly data |
+| `ccxt` | crypto pairs (`BTC/USDT`) | preferred exchange plus configurable backups (default: Kraken, Coinbase, OKX, KuCoin, Bybit) |
+| CSV import | `CSV:<name>` | any file with a date column and OHLC(V) columns |
+| Bundled demo dataset | `DEMO:INDEX`, `DEMO:CRYPTO` | **synthetic** daily series generated from a fixed seed (`backaxis/sample.py`); not quotes of any real asset |
+
+Every candle is stored in SQLite (`backaxis_cache.db`) with a **UTC** Unix
+timestamp. Daily and weekly Yahoo bars keep the exchange calendar date at
+00:00 UTC. Each `(symbol, timeframe)` keeps the date range already requested,
+so later runs only download the missing head or tail (the last stored candle is
+always refreshed because it may have been incomplete).
+
+### 1.2 Price adjustment
+
+For Yahoo equities, indices and futures two modes exist and are cached under
+separate keys (`AAPL` and `AAPL#PR`):
+
+* **Total Return** (default): adjusted for splits and dividends.
+* **Price Return**: adjusted for splits only; dividends are not reinvested.
+
+Crypto, forex and CSV series have a single mode.
+
+### 1.3 Integrity inspection
+
+`backaxis/data/quality.py` classifies findings in two groups.
+
+**Structural errors** (real defects, counted as issues; any of them makes the
+severity `error`):
+
+* duplicate timestamps, out-of-order timestamps,
+* missing values (NaN / null) in open, high, low or close,
+* non-positive prices or negative volume,
+* OHLC inconsistencies: `high < low`, open or close outside `[low, high]`.
+
+**Informational findings** (never counted as issues; severity at most `info`):
+
+* **Extreme moves**: structurally valid bars whose log return deviates from the
+  recent median by more than `k` robust standard deviations, where the scale is
+  `1.4826 × MAD` of the previous 50 returns (causal: a bar never contributes to
+  its own scale), `k = 12` by default and configurable, with an absolute floor
+  of 0.2 % so pegged series stay quiet. They usually reflect genuine market
+  volatility (crashes, news, crypto), not a provider fault.
+* **Calendar gaps**: steps between bars larger than the calendar allows. Crypto
+  is treated as a 24/7 market (gap > 1.5 bars); other markets tolerate weekends
+  and holidays (up to 5 calendar days for daily bars, 4 for intraday, 15 for weekly).
+
+The interface shows the warning state only for structural errors, failed
+downloads and offline data; extreme moves are listed for context.
+
+### 1.4 Time zones
+
+Timestamps are stored and processed in UTC. Weekday and hour filters can use
+the exchange clock instead (`session_timezone = "exchange"`): the bar time is
+converted with the IANA zone of the exchange (`America/New_York`,
+`Europe/Madrid`…), so daylight-saving changes are handled.
+
+### 1.5 Provider resilience and offline mode
+
+Downloads retry rate limits (HTTP 429), timeouts and temporary 5xx errors with
+full-jitter exponential backoff: the delay before attempt `n` is uniform in
+`[0, min(cap, base × 2ⁿ)]` (`base = 0.8 s`, `cap = 8 s`, 4 attempts).
+Permanent errors (unknown symbol, regional restriction) are not retried; for
+crypto the next backup exchange is tried. Connectivity failures mark the
+process offline for 45 s: cached series are then served immediately with a
+*Local data (offline)* notice.
+
+---
+
+## 2. Execution model
+
+### 2.1 Timing (no look-ahead)
+
+A strategy reads bar `t` up to its **close**. Orders generated at that close
+are filled at the **open of bar `t + 1`**. A signal on the last bar is never
+executed. An open position at the end of the data is closed at the last close
+and labelled *End of data*. Indicators used for sizing and filters are read at
+the signal bar.
+
+### 2.2 Fills, costs and slippage
+
+For a fill at raw price `P` (the open of `t + 1`, or a stop/target level):
+
+```
+buy fill  = P × (1 + spread/2 + slippage)
+sell fill = P × (1 − spread/2 − slippage)
+fee       = max(min_commission, notional × rate)
+```
+
+`rate` is the maker rate for limit fills and the taker rate otherwise.
+Slippage is a fixed fraction or `k × ATR / P` in ATR mode. Borrow (shorts) and
+funding accrue per bar on open notional: `qty × close × annual_rate × Δt`,
+with `Δt` in years.
+
+With percent sizing the whole budget `B = equity × size` buys
+`qty = B / (fill × (1 + rate))`, so the position plus its entry fee costs
+exactly `B`.
+
+### 2.3 Stops and targets
+
+Stop-loss and take-profit levels are measured from the raw entry price and
+checked against each bar's range from the entry bar onward:
+
+* a bar that **opens beyond** a level (gap) fills at the **open**, not at the
+  level (a gap through a 95 stop at 90 fills at 90),
+* otherwise a touched level fills at the level.
+
+Trailing and break-even levels are recomputed at each close and apply from the
+next bar.
+
+### 2.4 Stop and target in the same bar (`intrabar_policy`)
+
+OHLC data cannot tell which level was touched first when both lie inside
+`[low, high]` and neither was gapped through. The order is an explicit,
+reported assumption:
+
+| Policy | Rule |
+| --- | --- |
+| `conservative` (default) | stop first (unfavourable case) |
+| `optimistic` | target first (favourable case); a scale-out at TP1 can still be followed by the stop for the remainder |
+| `sub_timeframe` | bars of the next lower timeframe (`1wk→1d`, `1d→1h`, `4h→1h`, `1h→15m`, cached or downloaded) inside the bar decide; when they are missing or a sub-bar still spans both levels, the conservative rule applies and the bar is counted as *unresolved* |
+
+The policy and the number of ambiguous bars (resolved / unresolved) are
+reported in the result, the execution log, the tearsheet and the exported
+metrics.
+
+### 2.5 Engines
+
+The classic long-only model runs on a vectorized fast path; any advanced option
+(short selling, limit/stop orders, trailing stops, scale-out, filters, circuit
+breakers, alternative sizing, financing, minimum fees) switches to the
+bar-by-bar event simulator. Both produce identical results on the shared
+feature set; the golden tests check this to the cent.
+
+---
+
+## 3. Metrics
+
+Let `E₀ … E_N` be the equity at each bar close, `rᵢ = Eᵢ / Eᵢ₋₁ − 1` the bar
+returns, `ppy` the bars per year, and `pnlⱼ` the net P&L of trade `j`.
+
+| Metric | Formula |
+| --- | --- |
+| Total return | `E_N / E₀ − 1` |
+| CAGR | `(E_N / E₀)^(1 / years) − 1`, `years` from the first to the last timestamp (365.25-day years) |
+| Max drawdown | `min_t (E_t / max_{s≤t} E_s − 1)` |
+| Volatility | `std(r, ddof = 1) × √ppy` |
+| Sharpe | `mean(r) / std(r, ddof = 1) × √ppy` (risk-free rate 0) |
+| Sortino | `mean(r) / √(mean(min(r, 0)²)) × √ppy` |
+| Calmar | `CAGR / |max drawdown|` |
+| Win rate | `#{pnl > 0} / #trades` |
+| Profit factor | `Σ pnl⁺ / Σ |pnl⁻|` (undefined without losing trades) |
+| Expectancy | `mean(pnl)` |
+| Alpha (vs. benchmark) | strategy total return − benchmark total return |
+
+### Annualization
+
+By default `ppy = trading days × observed bars per day`, with trading days set
+by the asset class: **252** for equities and indices, **260** for forex and
+**365** for crypto (24/7). The *observed* mode uses the raw bar frequency
+`(N − 1) / years`. Weekly or sparser data always uses the observed frequency.
+
+---
+
+## 4. Validation
+
+### 4.1 In-sample / out-of-sample
+
+An optional split (by ratio or date) reports metrics for both segments; the
+optimizer ranks on in-sample data only.
+
+### 4.2 Walk-forward analysis
+
+The data is cut into `k` folds. Each fold optimizes on its training window only
+(rolling or anchored); the chosen parameters run on the following unseen test
+window, with indicators warmed up on past data only. Only the out-of-sample
+segments are stitched into the reported curve. Walk-forward efficiency =
+mean annualized OOS return / mean annualized IS return.
+
+### 4.3 Monte Carlo
+
+Three resampling methods: bootstrap of per-trade returns on equity at entry,
+permutation of trades, or a block bootstrap of bar returns (block length 5).
+Each path compounds from the initial capital; percentiles (5/25/50/75/95),
+probability of loss and of a drawdown beyond the ruin threshold are reported.
+
+**Seed.** With a fixed seed (default 42, editable, or a new random one from the
+UI) the paths are reproduced exactly for the same data. Without a fixed seed a
+seed is drawn, used and returned, so any run can be repeated.
+
+### 4.4 Reproducibility
+
+Every result carries a `reproducibility` block: the app version, the engine
+used, the intrabar policy, the costs, the seed (Monte Carlo) and a `data`
+fingerprint:
+
+```
+data_hash = SHA-256( "SYMBOL|timeframe|adjustment|"
+                     ‖ UTC timestamps (int64, little endian)
+                     ‖ OHLCV (float64 rounded to 8 decimals, little endian) )
+```
+
+truncated to 24 hex characters, plus the bar count and range. Snapshots store
+it; the journal flags a snapshot when the cached candles in its range no longer
+produce the same hash (*Data updated since this capture*).
+
+---
+
+## 5. Portfolio currency conversion
+
+Each component's native currency is detected from its ticker (or set by
+hand); USD stablecoins count as USD and crypto quoted in BTC/ETH converts
+through `BTC-USD` / `ETH-USD`. Prices are converted to the base currency with
+historical FX from the same data service (direct pair, inverse pair, or a cross
+through USD). Rates are aligned with a strict backward as-of join: each asset
+bar uses the last FX observation stamped at or before it, never a later one;
+bars before the first FX observation are dropped, not back-filled. Intraday
+assets use daily FX shifted to the end of its day. An asset whose FX covers
+less than 90 % of its bars stays in its native currency and is named in the
+result's warnings.
+
+---
+
+## 6. Signal scanner and paper trading
+
+The scanner loads a recent window per asset (cache first), keeps the **last
+closed bar** (`open time + bar length ≤ now`) and evaluates each strategy on
+it exactly as the backtester does at that close: *long entry*, *short entry*,
+*exit* or *no signal*, with the trend regime `close ≥ EMA(200)`.
+
+Paper trades are simulated records only (no broker). For a trade with
+direction `d` (+1 long, −1 short):
+
+```
+slippage drift = d × (entry − signal) / signal              (positive = worse)
+return         = (d × (exit − entry) × qty − fees) / (entry × qty)
+live drift     = return − expected return (the backtest's average trade)
+```
+
+---
+
+## 7. Known limitations
+
+* **Survivorship bias.** Individual stocks and today's index constituents only
+  include companies that survived; delisted or bankrupt names are missing,
+  which tends to overstate historical results. Results on equities and indices
+  carry a note.
+* **OHLC resolution.** Intrabar paths are unknown unless a lower timeframe is
+  available (see `intrabar_policy`).
+* **Liquidity.** Fills assume the order size does not move the price; there is
+  no order-book or volume-participation model.
+* **Corporate actions and data revisions** depend on the provider. The
+  `data_hash` makes revisions visible but cannot prevent them.
+* **Free data limits.** Intraday history on Yahoo Finance is short (60 days at
+  15 minutes, 730 days hourly).

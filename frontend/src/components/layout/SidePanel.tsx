@@ -409,6 +409,7 @@ export function SidePanel() {
                   return (
                     <button
                       key={i}
+                      aria-pressed={on}
                       onClick={() => set({ weekdays: on ? c.weekdays.filter((x) => x !== i) : [...c.weekdays, i].sort() })}
                       className={clsx("h-6 flex-1 rounded-[4px] border text-[10.5px] font-medium transition-colors", on ? "border-accent bg-accent text-accent-fg" : "border-line text-ink-3 hover:text-ink")}
                     >

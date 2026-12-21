@@ -46,4 +46,11 @@ DEFAULT_SETTINGS: dict[str, object] = {
     # Backup exchanges tried in order when the preferred one fails for a pair.
     "crypto_fallback_exchanges": ["kraken", "coinbase", "okx", "kucoin", "bybit"],
     "theme": "light",
+    # Notifications: per-event switches (desktop notifications and webhooks) and webhook channels.
+    "notify_events": {"jobs": True, "breakers": True, "engine": True, "scanner": True},
+    "notify_desktop": True,
+    "webhook_enabled": False,
+    "webhook_discord_url": "",
+    "webhook_telegram_token": "",
+    "webhook_telegram_chat_id": "",
 }

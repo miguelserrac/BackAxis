@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { AppWindow, Blocks, Database, Layers2, LogOut, Download, GitCompareArrows, Grid3x3, Keyboard, LayoutDashboard, ListChecks, Maximize2, Moon, PieChart, Play, RefreshCw, Search, Settings } from "lucide-react";
+import { AppWindow, Blocks, Database, Layers2, LogOut, Download, GitCompareArrows, Grid3x3, Keyboard, LayoutDashboard, ListChecks, Maximize2, Moon, NotebookPen, PieChart, Radar, Play, RefreshCw, Search, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useExport } from "../../hooks/useExport";
@@ -67,6 +67,8 @@ export function CommandPalette() {
       { id: "v-bld", group: "actions", title: t("palettePro.builder"), icon: <Blocks className="h-3.5 w-3.5" />, hint: "Ctrl 5", run: () => (close(), st.setView("builder")) },
       { id: "v-data", group: "actions", title: t("palette.goData"), icon: <Database className="h-3.5 w-3.5" />, hint: "Ctrl 6", run: () => (close(), st.setView("data")) },
       { id: "v-set", group: "actions", title: t("palette.goSettings"), icon: <Settings className="h-3.5 w-3.5" />, hint: "Ctrl 7", run: () => (close(), st.setView("settings")) },
+      { id: "v-scan", group: "actions", title: t("navDaily.scanner"), icon: <Radar className="h-3.5 w-3.5" />, hint: "Ctrl 8", run: () => (close(), st.setView("scanner")) },
+      { id: "v-paper", group: "actions", title: t("navDaily.paper"), icon: <NotebookPen className="h-3.5 w-3.5" />, hint: "Ctrl 9", run: () => (close(), st.setView("paper")) },
       { id: "fs", group: "actions", title: t("palettePro.fullscreen"), icon: <Maximize2 className="h-3.5 w-3.5" />, run: () => (close(), st.setView("backtest"), st.setFullscreenChart(true)) },
       { id: "keys", group: "actions", title: t("palettePro.shortcuts"), icon: <Keyboard className="h-3.5 w-3.5" />, hint: "?", run: () => (close(), st.setShortcutsOpen(true)) },
       { id: "theme", group: "actions", title: t("palette.toggleTheme"), icon: <Moon className="h-3.5 w-3.5" />, run: () => (close(), st.setTheme(st.theme === "light" ? "dark" : "light")) },

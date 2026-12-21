@@ -118,8 +118,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px 6px;border-bottom:1p
 th{color:#71717a;font:600 10px "Inter",system-ui,sans-serif;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #e4e4e7}
 td:first-child,th:first-child{text-align:left}.two{display:grid;grid-template-columns:1fr 1fr;gap:28px}.kv td{font-family:inherit}.kv td:last-child{font-family:"JetBrains Mono",Consolas,monospace}
 .pos{color:#12784f}.neg{color:#b83a32}.mut{color:#c4c4c8}.b{font-weight:600}
-.chart{width:100%;height:auto}.grid{stroke:#f1f1f3}.ax{fill:#8e8e97;font:9.5px "JetBrains Mono",Consolas,monospace}
-.foot{margin-top:28px;padding-top:12px;border-top:1px solid #e4e4e7;color:#8e8e97;font-size:10.5px}
+.chart{width:100%;height:auto}.grid{stroke:#f1f1f3}.ax{fill:#6b6b74;font:9.5px "JetBrains Mono",Consolas,monospace}
+.foot{margin-top:28px;padding-top:12px;border-top:1px solid #e4e4e7;color:#6b6b74;font-size:10.5px}
 .print{position:fixed;top:16px;right:16px;background:${accent};color:#fff;border:0;border-radius:5px;padding:8px 14px;font:600 12px system-ui;cursor:pointer}
 @media print{body{background:#fff}.page{border:0;margin:0;max-width:none;padding:0}.print{display:none}h2{break-after:avoid}tr{break-inside:avoid}}
 </style></head><body>
@@ -137,13 +137,14 @@ ${lineChart([{ values: r.drawdown, color: "#b83a32", fill: true }], r.candles.t,
 <div><h2>${esc(t("report.parameters"))}</h2><table class="kv"><tr><td>${esc(t("common.strategy"))}</td><td>${esc(name)}</td></tr>${params.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>
 <div><h2>${esc(t("report.risk"))}</h2><table class="kv">${rules.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>
 </div>
-<h2>${esc(t("robust.assumptions"))}</h2>
+<h2>${esc(t("robust.assumptions"))} · ${esc(t("robust.quality.title"))}</h2>
 <table class="kv">${assumptions.map(([k, v]) => `<tr><td>${esc(k)}</td><td style="font-family:inherit">${esc(v)}</td></tr>`).join("")}</table>
+${(r.data_quality?.extreme_moves ?? 0) > 0 ? `<p class="sub" style="margin-top:10px;font-size:10.5px">${esc(t("robust.quality.extremeHint"))}</p>` : ""}
 ${notes.map((n) => `<p class="sub" style="margin-top:10px;font-size:10.5px"><b>${esc(n.title)}.</b> ${esc(n.body)}</p>`).join("")}
 <h2>${esc(t("report.monthly"))}</h2>
 <table><tr><th>${esc(t("tearsheet.year"))}</th>${months.map((mm) => `<th>${esc(mm)}</th>`).join("")}<th>${esc(t("tearsheet.total"))}</th></tr>${monthly}</table>
 <h2>${esc(t("report.trades"))} (${r.trades.length})</h2>
 <table><tr><th>#</th><th>${esc(t("tradesPro.side"))}</th><th>${esc(t("trades.cols.entry"))}</th><th>${esc(t("trades.cols.entryPrice"))}</th><th>${esc(t("trades.cols.exit"))}</th><th>${esc(t("trades.cols.exitPrice"))}</th><th>${esc(t("trades.cols.pnl"))}</th><th>${esc(t("trades.cols.ret"))}</th><th>R</th><th>${esc(t("trades.cols.reason"))}</th></tr>${trades}</table>
-<div class="foot">${esc(t("report.generated", { date: fmt.date(Date.now() / 1000, true) }))} · ${esc(t("report.disclaimer"))}</div>
+<div class="foot">${esc(t("report.generated", { date: fmt.date(Date.now() / 1000, true) }))} · ${esc(t("report.disclaimer"))}<br>${esc(t("legal.disclaimer"))}</div>
 </div></body></html>`;
 }

@@ -248,7 +248,7 @@ def test_backup_roundtrip_and_snapshots(tmp_path):
     data = json.loads(json.dumps(a.export_backup()))
     b = Store(tmp_path / "b.db")
     counts = b.import_backup(data)
-    assert counts == {"custom_strategies": 1, "watchlists": 1, "snapshots": 1}
+    assert counts == {"custom_strategies": 1, "watchlists": 1, "snapshots": 1, "paper_trades": 0}
     assert b.get_settings()["initial_capital"] == 50_000
     assert b.list_watchlists()[0]["symbols"] == ["SPY", "QQQ"]
     snap = b.list_backtests(with_curve=True)[0]

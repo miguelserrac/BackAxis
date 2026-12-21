@@ -179,7 +179,7 @@ export function DataView() {
                             <IconButton label={t("data.open")} onClick={() => openSeries(s)}>
                               <ExternalLink className="h-3.5 w-3.5" />
                             </IconButton>
-                            <IconButton label={t("data.refresh")} onClick={() => refresh(s)} disabled={s.source === "csv" || busy === key}>
+                            <IconButton label={t("data.refresh")} onClick={() => refresh(s)} disabled={s.source === "csv" || s.source === "demo" || busy === key}>
                               {busy === key ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />}
                             </IconButton>
                             <IconButton label={t("data.remove")} onClick={() => remove(s)}>

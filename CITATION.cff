@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use BackAxis in your work, please cite it as below."
+title: "BackAxis: visual backtesting and quantitative analysis desktop suite"
+type: software
+authors:
+  - family-names: "Serra Cortés"
+    given-names: "Miguel"
+    email: "miseco.usa@gmail.com"
+    alias: "miguelserrac"
+repository-code: "https://github.com/miguelserrac/BackAxis"
+url: "https://github.com/miguelserrac/BackAxis"
+abstract: >-
+  BackAxis is a Windows desktop workspace for backtesting trading strategies:
+  automatic market data with a local SQLite cache, next-bar execution with
+  realistic costs, explicit intrabar assumptions, walk-forward and Monte Carlo
+  validation, portfolio backtests, a signal scanner and a paper-trading journal.
+  It is an analytical and educational tool, not financial advice.
+keywords:
+  - backtesting
+  - quantitative finance
+  - trading strategies
+  - walk-forward analysis
+  - monte carlo
+  - tauri
+license: MIT
+version: "0.1.0"
+date-released: "2026-12-21"

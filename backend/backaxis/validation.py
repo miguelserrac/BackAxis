@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import secrets
 import time
 
 import numpy as np
@@ -161,7 +162,9 @@ def monte_carlo(md: MarketData, req: MonteCarloRequest, store=None) -> dict:
     res = run_backtest(md, req.base, store)
     jobs.progress(1)
     jobs.checkpoint()
-    rng = np.random.default_rng(req.seed)
+    # A fixed seed reproduces the paths exactly; without one a seed is drawn and reported.
+    seed = int(req.seed) if req.seed is not None else int(secrets.randbelow(2**31 - 1))
+    rng = np.random.default_rng(seed)
     trades = res["trades"]
     init = req.base.initial_capital
     if req.method == "returns_bootstrap":
@@ -209,6 +212,8 @@ def monte_carlo(md: MarketData, req: MonteCarloRequest, store=None) -> dict:
     out = {
         "method": req.method,
         "iterations": req.iterations,
+        "seed": seed,
+        "reproducibility": (res.get("reproducibility") or {}) | {"seed": seed},
         "unit": unit,
         "steps": [int(k) for k in keep],
         "fan": {f"p{p}": np.round(row, 2).tolist() for p, row in zip((5, 25, 50, 75, 95), pct)},

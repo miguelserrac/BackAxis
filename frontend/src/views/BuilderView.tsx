@@ -94,7 +94,7 @@ function RuleEditor({ r, onChange, onRemove, catalog }: { r: Rule; onChange: (r:
           <OperandEditor op={r.right2} onChange={(right2) => onChange({ ...r, right2 })} catalog={catalog} />
         </>
       )}
-      <button onClick={onRemove} className="ml-auto text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-neg" title={t("builder.remove")}>
+      <button onClick={onRemove} aria-label={t("builder.remove")} className="focus-ring ml-auto rounded-[3px] text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:text-neg" title={t("builder.remove")}>
         <X className="h-3.5 w-3.5" />
       </button>
     </motion.div>

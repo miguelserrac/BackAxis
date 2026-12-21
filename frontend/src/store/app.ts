@@ -21,7 +21,7 @@ import type {
   Timeframe,
 } from "../lib/types";
 
-export type View = "backtest" | "compare" | "optimize" | "portfolio" | "builder" | "data" | "settings";
+export type View = "backtest" | "compare" | "optimize" | "portfolio" | "builder" | "data" | "settings" | "scanner" | "paper";
 export type ThemeMode = "light" | "dark" | "system";
 export type EngineStatus = "starting" | "online" | "offline";
 
@@ -114,6 +114,9 @@ export interface Config {
   oosRatioPct: number;
   oosDate: string;
   benchmark: string;
+  // Monte Carlo reproducibility (persisted with the workspace configuration)
+  mcSeedFixed: boolean;
+  mcSeed: number;
   autoAsset: boolean;
   activePreset: string | null;
 }
@@ -217,6 +220,8 @@ export const defaultConfig: Config = {
   oosRatioPct: 30,
   oosDate: "",
   benchmark: "",
+  mcSeedFixed: true,
+  mcSeed: 42,
   autoAsset: true,
   activePreset: null,
 };
@@ -357,6 +362,9 @@ export function buildRequest(config: Config, strategies: StrategyInfo[], patch?:
 }
 
 let toastId = 0;
+
+/** Engine risk events that count as a circuit breaker firing. */
+const BREAKER_EVENTS = new Set(["daily_loss", "dd_pause", "dd_reduce_on", "loss_streak"]);
 
 /** Theme mode shared by every window (each workspace keeps its own analysis state). */
 export const GLOBAL_THEME_KEY = "backaxis-theme";
@@ -518,6 +526,14 @@ export const useApp = create<AppState>()(
           const result = await api.backtest(req);
           set((st) => ({ result, running: false, runId: st.runId + 1, profile: result.profile }));
           get().log("backtest", result.log);
+          const breakers = (result.events ?? []).filter((ev) => BREAKER_EVENTS.has(ev.kind));
+          if (breakers.length) {
+            const tr2 = i18n();
+            const { notify } = await import("../lib/notify");
+            void notify("breakers", tr2.t("notifications.messages.breaker"), tr2.t("notifications.messages.breakerBody", {
+              symbol: result.request.symbol, strategy: tr2.strategyName(result.strategy.id, result.strategy.name), n: breakers.length,
+            }));
+          }
         } catch (e) {
           const msg = (e as Error).message;
           set({ running: false, error: msg });

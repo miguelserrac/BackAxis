@@ -17,6 +17,7 @@ import threading
 EXPECTED = {
     "list_strategies", "list_cached_tickers", "get_market_data_summary", "run_backtest", "compare_strategies",
     "optimize_parameters", "get_trade_log", "run_monte_carlo", "run_walk_forward", "run_portfolio_backtest",
+    "run_signal_scanner",
 }
 
 

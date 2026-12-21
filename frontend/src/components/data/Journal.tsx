@@ -1,7 +1,7 @@
 import clsx from "clsx";
-import { Archive, GitCompareArrows, Pencil, Play, Trash2, X } from "lucide-react";
+import { Archive, GitCompareArrows, History, Pencil, Play, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useT } from "../../i18n";
 import { api } from "../../lib/api";
@@ -13,6 +13,7 @@ import { Button, IconButton } from "../ui/Button";
 import { Label, TextInput } from "../ui/Field";
 import { Badge, EmptyState, Skeleton } from "../ui/Misc";
 import { Dialog } from "../ui/Overlay";
+import { useDataVersion } from "../../store/sync";
 
 const DELTA_ROWS: { key: keyof Metrics; label: string; f: (v: number | null) => string; higher: boolean }[] = [
   { key: "total_return_pct", label: "metrics.totalReturn", f: (v) => fmt.pct(v), higher: true },
@@ -58,6 +59,12 @@ export function Journal({ saved, reload }: { saved: SavedBacktest[] | null; relo
   const [comparing, setComparing] = useState<SavedBacktest[] | null>(null);
   const [editing, setEditing] = useState<SavedBacktest | null>(null);
   const [form, setForm] = useState({ name: "", tags: "", notes: "" });
+  const [dataCheck, setDataCheck] = useState<Record<string, { status: string }>>({});
+  const cacheVersion = useDataVersion("cache");
+  useEffect(() => {
+    if (!saved?.some((b) => b.repro?.data)) return;
+    api.snapshotDataCheck().then(setDataCheck).catch(() => undefined);
+  }, [saved, cacheVersion]);
 
   const toggle = (id: number) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -108,11 +115,19 @@ export function Journal({ saved, reload }: { saved: SavedBacktest[] | null; relo
               return (
                 <tr key={b.id} className={clsx("row-in", on ? "bg-accent-soft" : "hover:bg-surface-2")} style={{ animationDelay: `${Math.min(ri, 20) * 25}ms` }}>
                   <td className="px-3 py-1.5">
-                    <button onClick={() => toggle(b.id)} className={clsx("flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border transition-colors", on ? "border-accent bg-accent" : "border-line-strong")}
-                      style={on ? { background: seriesColor(k), borderColor: seriesColor(k) } : undefined} title={t("journal.select")} />
+                    <button onClick={() => toggle(b.id)} className={clsx("focus-ring flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border transition-colors", on ? "border-accent bg-accent" : "border-line-strong")}
+                      style={on ? { background: seriesColor(k), borderColor: seriesColor(k) } : undefined} title={t("journal.select")}
+                      role="checkbox" aria-checked={on} aria-label={t("a11y.selectRow", { name: b.name })} />
                   </td>
                   <td className="max-w-[320px] px-3 py-1.5">
-                    <div className="truncate font-medium text-ink">{b.name}</div>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-medium text-ink">{b.name}</span>
+                      {dataCheck[String(b.id)]?.status === "changed" && (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-warn" title={t("repro.changedHint")}>
+                          <History className="h-3 w-3" aria-hidden /> {t("repro.changed")}
+                        </span>
+                      )}
+                    </div>
                     <div className="num truncate text-[10.5px] text-ink-3">
                       {b.request.symbol} · {strategyName(b.request.strategy, b.summary.strategy_name ?? b.request.strategy)} · {b.request.timeframe}
                       {b.notes && <span className="font-sans"> — {b.notes}</span>}

@@ -58,6 +58,8 @@ def detect_source(symbol: str) -> str:
     s = symbol.strip()
     if s.upper().startswith("CSV:"):
         return "csv"
+    if s.upper().startswith("DEMO:"):
+        return "demo"
     if "/" in s:
         return "ccxt"
     return "yfinance"

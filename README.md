@@ -24,6 +24,8 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 
 </div>
 
+> **Disclaimer.** BackAxis is an analytical and educational tool. It does not provide financial advice or investment recommendations. Backtests are simulations on historical data and do not guarantee future results. Use it at your own risk; see the [MIT License](LICENSE).
+
 ---
 
 ![BackAxis backtest workspace](docs/screenshots/backtest.png)
@@ -46,6 +48,9 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 - **Strategy lab:** compare up to 12 strategies or assets side by side, and run multi-core **grid-search optimization** with an interactive Sharpe/return **heatmap**.
 - **Workspace that adapts to you:** resizable panels, chart full-screen, layout presets, Candles/Heikin-Ashi/Line/Area, Linear/Log/% scales, on-the-fly studies and oscillator panes, trade lines with SL/TP levels, configurable trade-log columns, density, currency/date/decimal formats, rebindable shortcuts, experiment snapshots with tags and notes, watchlists, HTML/PDF tearsheet export and full backup/restore.
 - **Multi-window, multi-monitor.** Open independent workspaces (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), each with its own ticker, strategy, results and view, so you can study `BTC/USDT` on one screen and optimize `SPY` on another. Pop out the chart, trade log, metrics, tearsheet, MAE/MFE, Monte Carlo, Compare, Optimize, Portfolio or Builder into their own windows, pin them *always on top* and dock them back with one click. Pop-outs follow their workspace live (runs, parameters, loading state), and clicking a trade in a popped-out trade log zooms the chart wherever it is. Language, theme, accent, density, formats, watchlists and cache changes sync across every window, and window positions are restored only onto monitors that are still connected.
+- **Daily-use tools.** A **Signal Scanner** evaluates one or more strategies on the last closed bar of every asset in a watchlist (long/short entry, exit, trend regime, cache or network source) and opens any row in Backtest or a new window. A local **Paper Trading** journal tracks simulated positions (no broker, no real money) with slippage drift, live drift against the backtest, an equity curve and CSV export. Optional **desktop notifications** and **Discord / Telegram webhooks** report long runs, circuit breakers, engine failures and new signals.
+- **Reproducible results.** Every result carries a deterministic `data_hash` of the exact candles used, the app/engine version, the intrabar policy, costs and the Monte Carlo seed (fixed or random, always reported). Snapshots warn when the cached history no longer matches the data they were captured with.
+- **Works offline from the first launch.** A bundled, clearly labelled **synthetic demo dataset** (`DEMO:INDEX`, `DEMO:CRYPTO`) and a three-step getting-started guide ("Load sample & run") paint charts and KPIs without any data provider.
 - **MCP Server.** An optional local [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets any MCP-compatible client list strategies, check cached data, run backtests, compare, optimize, and run walk-forward, Monte Carlo and portfolio tests with this engine. Loopback only, typed and validated tools, no code execution; results can appear live in the open workspace and its pop-outs.
 - **Native, light and self-updating.** A Tauri v2 (Rust) shell with a small memory footprint and signed in-app updates from GitHub Releases (stable or pre-release channel). The Python engine runs as a managed background sidecar that starts with the app and is always shut down with it.
 
@@ -58,8 +63,10 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 | **Optimize** | 1D or 2D grid search on all CPU cores (raw or plateau heatmap, IS/OOS ranking) and walk-forward analysis with walk-forward efficiency. Click a cell to apply its parameters and open the full backtest. |
 | **Portfolio** | Multi-asset backtests with weighting schemes, rebalancing rules, correlation matrix and contribution analysis. |
 | **Strategy Builder** | Visual AND/OR rule editor for long/short entries and exits, JSON import/export, and Python strategy plugins from the user strategies folder. |
+| **Scanner** | Current signal of up to six strategies on the last closed bar of each asset in a watchlist or quick list: sortable, filterable, with one-click Backtest, new window or Paper Trading. |
+| **Paper Trading** | Local journal of simulated trades (manual or sent from Scanner / Backtest) with slippage drift, live drift vs. the backtest, paper equity curve and CSV export. No broker connection. |
 | **Data & History** | SQLite cache management, an experiment journal (snapshots with tags and notes, side-by-side Δ comparison) and watchlists. |
-| **Settings** | Language (EN/ES), theme (light/dark/system), accent color, density, formats, workspace layouts, updates, professional profiles, shortcuts, backup/restore, defaults and the local MCP server. |
+| **Settings** | Language (EN/ES), theme (light/dark/system), accent color, density, formats, workspace layouts, updates, professional profiles, shortcuts, backup/restore, defaults, notifications and webhooks, diagnostics export, the getting-started guide and the local MCP server. |
 
 <table>
   <tr>
@@ -84,7 +91,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Full-screen chart |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | New independent workspace window |
 | <kbd>?</kbd> | Shortcuts (all main shortcuts can be reassigned) |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>7</kbd> | Switch module |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>9</kbd> | Switch module (8 Scanner, 9 Paper Trading) |
 
 ## MCP Server
 
@@ -182,7 +189,14 @@ BackAxis/
 │   │   ├── engine/           vectorized fast path + event-driven simulator (orders, exits, costs, breakers)
 │   │   ├── metrics.py        performance and professional metrics
 │   │   ├── analytics.py      monthly matrix, breakdowns, rolling stats, IS/OOS split
-│   │   ├── validation.py     walk-forward analysis and Monte Carlo
+│   │   ├── validation.py     walk-forward analysis and Monte Carlo (seeded)
+│   │   ├── scanner.py        signal scanner on the last closed bar
+│   │   ├── paper.py          paper-trading journal (drift, equity, CSV)
+│   │   ├── repro.py          data_hash and reproducibility metadata
+│   │   ├── fx.py             historical FX normalization for portfolios
+│   │   ├── webhooks.py       optional Discord / Telegram notifications
+│   │   ├── diagnostics.py    rotating logs and the sanitized diagnostics .zip
+│   │   ├── sample.py         bundled synthetic demo dataset (sample_data/)
 │   │   ├── portfolio.py      multi-asset portfolio backtester
 │   │   ├── builder.py        JSON rule engine for the Strategy Builder
 │   │   ├── user_strategies.py validated Python strategy plugins
@@ -193,13 +207,14 @@ BackAxis/
 │   │   ├── mcp_service.py    validated, rate-limited MCP tools over the real engine
 │   │   ├── mcp_server.py     MCP transports: Streamable HTTP (/mcp) and stdio (--mcp)
 │   │   └── server.py         sidecar entry point (uvicorn, parent watchdog)
-│   ├── tests/                pytest suite (look-ahead bias, costs, stops, metrics, cache, API)
+│   ├── tests/                pytest suite, incl. golden reconciliation tests (test_golden.py)
 │   ├── build_sidecar.py      PyInstaller build → src-tauri/engine/
 │   └── smoke_sidecar.py      MCP stdio smoke test of the built sidecar
 ├── frontend/                 React + Vite + TypeScript + Tailwind
 ├── src-tauri/                Tauri v2 configuration, Rust shell, icons
+├── docs/methodology.md       execution model, costs, KPIs, validation and known limitations
 ├── scripts/set-version.mjs   keeps every manifest on the same version
-└── .github/workflows/        CI + Windows installer release pipeline
+└── .github/                  CI, Windows installer release pipeline and Dependabot
 ```
 
 ## Download & install
@@ -325,7 +340,7 @@ From then on every `v*` tag publishes a signed installer, its `.sig` and `latest
 - **Stop and target in the same bar:** the order is an explicit assumption (`intrabar_policy`): *conservative* (default, stop first), *optimistic* (target first) or *lower timeframe* (the bars of a lower timeframe decide; where they are missing the conservative assumption applies and is logged). The policy and the number of ambiguous bars are reported with every result, in the execution log, the tearsheet and the exported summary.
 - **Price adjustment:** for Yahoo Finance equities, indices and futures, *Total Return* candles are adjusted for splits and dividends and *Price Return* candles for splits only. Both are cached under separate keys (`AAPL`, `AAPL#PR`). Results on individual stocks and current index members carry a survivorship-bias note.
 - **Portfolio currencies:** components quoted in another currency are converted to the base currency with historical FX (direct, inverse or cross through USD) aligned with a strict as-of join (no look-ahead, no back-fill). An asset whose FX series is missing or too short is reported by name instead of being mixed silently.
-- **Data integrity:** every series can be inspected for duplicate or out-of-order timestamps, missing values, non-positive prices, OHLC inconsistencies, bad ticks (robust z-score of returns against recent volatility, 12σ by default) and unexpected gaps (24/7 calendar for crypto, sessions for other markets). Timestamps are stored in UTC; session filters can follow the exchange clock (daylight saving included).
+- **Data integrity:** every series can be inspected for **structural errors** (duplicate or out-of-order timestamps, missing values, non-positive prices, OHLC inconsistencies), the only findings counted as issues, and for **informational** findings: **extreme moves** (valid bars far outside the recent volatility, robust z-score ≥ 12σ by default, usually genuine market moves) and calendar gaps (24/7 calendar for crypto, sessions for other markets). Timestamps are stored in UTC; session filters can follow the exchange clock (daylight saving included).
 - **Resilience:** downloads retry rate limits and timeouts with exponential backoff and jitter; crypto pairs fall back to configurable backup exchanges. Without a connection, cached series are served with a *Local data (offline)* notice.
 - **Walk-forward:** each fold optimizes on its training window only; the chosen parameters run on the following unseen window, and only those out-of-sample segments are stitched into the reported curve.
 - **Benchmark:** Buy & Hold is the same asset held from the first close to the last close over the same period. Alpha is the strategy's total return minus the benchmark's total return.
@@ -334,7 +349,15 @@ From then on every `v*` tag publishes a signed installer, its `.sig` and `latest
 - **Desktop robustness:** SQLite runs in WAL mode with serialized writes and a busy timeout; a consistent backup is taken before any schema migration (last three kept). The shell supervises the engine (crash and hang detection, limited automatic restarts, manual *Restart engine*), keeps rotating logs in the app log folder and can export a sanitized diagnostics `.zip` from Settings.
 - **Data limits:** Yahoo Finance serves 15-minute bars for the last 60 days and hourly bars for the last 730 days. 4-hour equity bars are resampled from hourly data.
 
+The complete, formula-level description is in [docs/methodology.md](docs/methodology.md).
+
 Backtests are simulations on historical data and do not guarantee future results. BackAxis is a research tool, not investment advice.
+
+## Project
+
+- [CHANGELOG.md](CHANGELOG.md): notable changes, in *Keep a Changelog* format.
+- [SECURITY.md](SECURITY.md): security scope of the local engine and how to report a vulnerability.
+- [CITATION.cff](CITATION.cff): how to cite BackAxis.
 
 ## License
 

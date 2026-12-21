@@ -41,7 +41,7 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
     accent: "bg-surface-3 text-ink ring-1 ring-line",
     warn: "bg-warn-soft text-warn",
   };
-  return <span className={clsx("inline-flex items-center rounded-[3px] px-1.5 py-px text-[10.5px] font-medium", map[tone])}>{children}</span>;
+  return <span className={clsx("inline-flex items-center rounded-[3px] px-1.5 py-px text-[10.5px] font-medium whitespace-nowrap", map[tone])}>{children}</span>;
 }
 
 export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: string; body?: ReactNode; action?: ReactNode }) {

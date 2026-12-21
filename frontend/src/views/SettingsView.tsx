@@ -1,9 +1,11 @@
 import clsx from "clsx";
-import { Check, Download, ExternalLink, FileArchive, Info, Keyboard, LayoutTemplate, Pipette, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
+import { Check, Download, ExternalLink, FileArchive, Info, LifeBuoy, Keyboard, LayoutTemplate, Pipette, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { applyPreset } from "../components/layout/SidePanel";
 import { McpCard } from "../components/settings/McpCard";
+import { NotificationsCard } from "../components/settings/NotificationsCard";
+import { openOnboarding } from "../components/layout/Onboarding";
 import { Button } from "../components/ui/Button";
 import { Label, NumberInput, Segmented, Select, Switch, TextInput } from "../components/ui/Field";
 import { Logo } from "../components/ui/Logo";
@@ -88,7 +90,7 @@ function AccentPicker() {
                 />
               </label>
             ) : (
-              <button className="group" onClick={() => setAccent(id)} title={t(`settings.accents.${id}`)}>
+              <button className="group" onClick={() => setAccent(id)} title={t(`settings.accents.${id}`)} aria-label={t(`settings.accents.${id}`)} aria-pressed={accent === id}>
                 {swatch}
               </button>
             )}
@@ -182,7 +184,7 @@ function ProfilesCard() {
               </div>
               <Button size="sm" onClick={() => apply(p.id)}>{t("prefs.apply")}</Button>
               {p.custom && (
-                <button className="text-ink-3 hover:text-neg" onClick={() => removePreset(p.id)} title={t("common.delete")}>
+                <button className="focus-ring rounded-[3px] text-ink-3 hover:text-neg" onClick={() => removePreset(p.id)} title={t("common.delete")} aria-label={t("common.delete")}>
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               )}
@@ -454,12 +456,13 @@ export function SettingsView() {
               ))}
               <div className="flex items-center justify-between py-1.5 text-xs">
                 <span className="text-ink-2">{t("settings.shortcutList.views")}</span>
-                <kbd>Ctrl 1 – 7</kbd>
+                <kbd>Ctrl 1 – 9</kbd>
               </div>
             </div>
           </Card>
           <BackupCard />
           <DiagnosticsCard />
+          <NotificationsCard />
           <Card className="shrink-0" title={<><Trash2 className="h-4 w-4 text-ink-3" /> {t("settings.storage")}</>}>
             <div className="px-4">
               <Row title={t("settings.cache")} hint={t("settings.cacheHint")}>
@@ -481,7 +484,13 @@ export function SettingsView() {
                 <div className="text-sm font-semibold text-ink">BackAxis</div>
                 <div className="text-xs text-ink-2">{t("settings.aboutLine", { v: version ?? "—" })}</div>
                 <div className="mt-1 text-[11px] text-ink-3">{t("settings.license")}</div>
+                <p className="mt-2 max-w-2xl text-[11px] leading-relaxed text-ink-3">
+                  <span className="font-medium text-ink-2">{t("legal.title")}.</span> {t("legal.disclaimer")}
+                </p>
               </div>
+              <Button size="sm" variant="ghost" icon={<LifeBuoy className="h-3.5 w-3.5" />} title={t("onboarding.reopenHint")} onClick={openOnboarding}>
+                {t("onboarding.reopen")}
+              </Button>
               <a href="https://github.com/miguelserrac/BackAxis" target="_blank" rel="noreferrer"
                 onClick={(e) => { e.preventDefault(); openExternal("https://github.com/miguelserrac/BackAxis"); }}
                 className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-line px-3 text-xs font-medium text-ink transition-colors hover:bg-surface-2">

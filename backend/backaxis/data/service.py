@@ -141,7 +141,9 @@ class MarketData:
         bar = TIMEFRAMES[timeframe]
         with self._lock_for((key, timeframe)):
             meta = self.store.get_meta(key, timeframe)
-            if source == "csv":
+            if source == "demo" and meta is None:
+                meta = self._import_demo(symbol, timeframe, log)
+            if source in ("csv", "demo"):
                 if meta is None:
                     raise DataError(tr("Imported series {symbol} not found in cache; import the CSV again", symbol=symbol))
                 df = self.store.load_candles(symbol, timeframe, _ts(start_dt), _ts(end_dt))
@@ -150,7 +152,11 @@ class MarketData:
                         tr("No data for {symbol} ({timeframe}) between {start} and {end}",
                            symbol=symbol, timeframe=timeframe, start=f"{start_dt:%Y-%m-%d}", end=f"{end_dt:%Y-%m-%d}")
                     )
-                log.info(tr("Loaded {n} candles for {symbol} from imported CSV", n=num(len(df)), symbol=symbol))
+                if source == "demo":
+                    log.info(tr("Loaded {n} candles of the demo dataset {symbol} (synthetic)", n=num(len(df)), symbol=symbol))
+                else:
+                    log.info(tr("Loaded {n} candles for {symbol} from imported CSV", n=num(len(df)), symbol=symbol))
+                log.add_source(symbol, source)
                 return df
 
             segments: list[tuple[datetime, datetime]] = []
@@ -193,6 +199,7 @@ class MarketData:
                             log.flag("offline")
                             break
                         log.warn(tr("{error}. Using cached data only.", error=exc))
+                        log.flag("fetch_failed")
                         continue
                     if offline:
                         raise DataError(tr("No connection and no local data for {symbol} ({timeframe})", symbol=symbol, timeframe=timeframe), offline=True) from exc
@@ -207,6 +214,9 @@ class MarketData:
                 n = self.store.upsert_candles(key, timeframe, df_new)
                 log.info(tr("Stored {n} candles in cache", n=num(n)))
                 log.info(tr("Source: {source}", source=used_source))
+                downloaded = log.flags.setdefault("downloaded", [])
+                if symbol not in downloaded:
+                    downloaded.append(symbol)
                 fetched_any = fetched_any or n > 0
                 cov_start = min(_ts(seg_start), meta.coverage_start) if meta else _ts(seg_start)
                 cov_end = max(_ts(seg_end), meta.coverage_end) if meta else _ts(seg_end)
@@ -236,6 +246,21 @@ class MarketData:
         meta = self.store.get_meta(self.cache_key(display, adj), timeframe)
         start = _dt(meta.coverage_start) if meta else None
         return self.get_candles(display, timeframe, start=start, end=None, log=log, adjustment=adj)
+
+    def _import_demo(self, symbol: str, timeframe: str, log: RunLog):
+        """Copies a bundled demo series into the cache (no network)."""
+        from .. import sample
+
+        if symbol not in sample.DEMO_SERIES:
+            raise DataError(tr("Unknown demo series {symbol}. Available: {options}", symbol=symbol,
+                               options=", ".join(sample.DEMO_SERIES)))
+        if timeframe != "1d":
+            raise DataError(tr("The demo dataset is daily only: use the 1D timeframe"))
+        df = sample.load(symbol)
+        self.store.upsert_candles(symbol, timeframe, df)
+        self.store.set_meta(symbol, timeframe, "demo", int(df.index[0].timestamp()), int(df.index[-1].timestamp()))
+        log.info(tr("Demo dataset {symbol} loaded (synthetic, bundled with BackAxis)", symbol=symbol))
+        return self.store.get_meta(symbol, timeframe)
 
     def load_cached(self, symbol: str, timeframe: str) -> pd.DataFrame:
         """Candles stored under a cache key, without any download."""

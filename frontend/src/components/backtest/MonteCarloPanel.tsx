@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Dices } from "lucide-react";
+import { Dices, Shuffle } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Area, Bar, BarChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -10,9 +10,11 @@ import { fmt } from "../../lib/format";
 import type { HistBin, MonteCarloResult } from "../../lib/types";
 import { buildRequest, useApp } from "../../store/app";
 import { useJob } from "../../hooks/useJob";
-import { Button } from "../ui/Button";
+import { notify } from "../../lib/notify";
+import { LONG_RUN_MS } from "../../lib/constants";
+import { Button, IconButton } from "../ui/Button";
 import { JobProgress } from "../ui/JobProgress";
-import { NumberInput, Select } from "../ui/Field";
+import { NumberInput, Select, Switch } from "../ui/Field";
 import { EmptyState, Skeleton } from "../ui/Misc";
 
 const useMc = create<{ result: MonteCarloResult | null; running: boolean; runId: number; set: (p: Partial<{ result: MonteCarloResult | null; running: boolean; runId: number }>) => void }>((set) => ({
@@ -55,19 +57,27 @@ export function MonteCarloPanel() {
   const [threshold, setThreshold] = useState(30);
 
   const job = useJob();
+  const seedFixed = useApp((s) => s.config.mcSeedFixed);
+  const seed = useApp((s) => s.config.mcSeed);
+  // Written directly so changing the seed never detaches the active risk preset.
+  const setSeed = (patch: Partial<{ mcSeedFixed: boolean; mcSeed: number }>) => useApp.setState((s) => ({ config: { ...s.config, ...patch } }));
 
   const run = async () => {
     const st = useApp.getState();
     set({ running: true });
     try {
       const req = buildRequest(st.config, st.strategies, backtest ? { ...backtest.request } : undefined);
-      const res = await job.run((id) => api.monteCarlo(req, iterations, method, threshold, id));
+      const res = await job.run((id) => api.monteCarlo(req, iterations, method, threshold, id, st.config.mcSeedFixed ? st.config.mcSeed : null));
       if (!res) {
         set({ running: false });
         st.log("backtest", i18n().t("robust.jobs.cancelled"), "warn");
         return;
       }
       set({ result: res, running: false, runId: appRun });
+      if (res.elapsed_ms >= LONG_RUN_MS) {
+        const tr = i18n();
+        void notify("jobs", tr.t("notifications.messages.mcDone"), tr.t("notifications.messages.mcBody", { n: res.iterations, thr: fmt.num(res.ruin_threshold_pct, 0), p: fmt.num(res.prob_ruin_pct, 1) }));
+      }
       st.log("backtest", res.log);
     } catch (e) {
       set({ running: false });
@@ -114,6 +124,15 @@ export function MonteCarloPanel() {
           {t("mc.ruinThreshold")}
           <NumberInput value={threshold} onChange={setThreshold} min={1} max={100} step={5} suffix="%" className="w-[70px]" />
         </span>
+        <span className="flex items-center gap-1.5 text-ink-2" title={t("repro.fixedSeedHint")}>
+          <Switch checked={seedFixed} onChange={(v) => setSeed({ mcSeedFixed: v })} label={t("repro.fixedSeed")} />
+          {t("repro.seed")}
+          <NumberInput value={seed} onChange={(v) => setSeed({ mcSeed: v })} min={0} max={2147483646} step={1} integer disabled={!seedFixed} className="w-[96px]" />
+          <IconButton label={t("repro.randomSeed")} disabled={!seedFixed} onClick={() => setSeed({ mcSeed: Math.floor(Math.random() * 2147483646) })}>
+            <Shuffle className="h-3.5 w-3.5" />
+          </IconButton>
+        </span>
+        {result?.seed !== undefined && <span className="num text-ink-3">{t("repro.usedSeed", { seed: result.seed })}</span>}
         <Button size="sm" variant="primary" icon={<Dices className="h-3 w-3" />} loading={running} disabled={!backtest} onClick={run} className="ml-auto">
           {t("mc.run")}
         </Button>

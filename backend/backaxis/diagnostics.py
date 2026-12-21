@@ -25,6 +25,7 @@ import platform
 import re
 import sqlite3
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -42,6 +43,22 @@ REDACTED = "[REDACTED]"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 _log_dir: Path | None = None
+#: Live secrets (webhook URLs, bot tokens, chat ids, MCP token) redacted literally everywhere.
+_SECRETS: set[str] = set()
+_SECRETS_LOCK = threading.Lock()
+
+
+def register_secret(value: str) -> None:
+    """Adds a value that must never appear in logs or in the diagnostics bundle."""
+    value = str(value or "").strip()
+    if len(value) >= 4:
+        with _SECRETS_LOCK:
+            _SECRETS.add(value)
+
+
+def known_secrets() -> set[str]:
+    with _SECRETS_LOCK:
+        return set(_SECRETS)
 
 
 def log_dir() -> Path:
@@ -82,11 +99,14 @@ def setup_logging(directory: str | os.PathLike[str] | None = None, level: str = 
 
 # --------------------------------------------------------------------- redaction
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    # Discord webhook URLs and Telegram bot tokens (also inside api.telegram.org/bot<token>/ URLs)
+    (re.compile(r"https?://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/[^\s\"'<>]+", re.I), "https://discord.com/api/webhooks/" + REDACTED),
+    (re.compile(r"\b(bot)?\d{6,12}:[A-Za-z0-9_-]{30,}"), REDACTED),
     # Authorization headers (Bearer / Basic / token schemes)
     (re.compile(r"(?i)(authorization\s*[:=]\s*)(bearer|basic|token)?\s*[^\s\"',;]+"), r"\1\2 " + REDACTED),
     (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 " + REDACTED),
     # key=value and "key": "value" forms of secrets
-    (re.compile(r"(?i)([\"']?(?:x-)?(?:api[_-]?key|apikey|api[_-]?secret|secret(?:[_-]?key)?|access[_-]?token|refresh[_-]?token|"
+    (re.compile(r"(?i)([\"']?(?:x-)?(?:api[_-]?key|apikey|api[_-]?secret|secret(?:[_-]?key)?|access[_-]?token|refresh[_-]?token|chat[_-]?id|webhook[_-]?url|webhook_telegram_token|webhook_discord_url|"
                 r"auth[_-]?token|session[_-]?token|token|password|passwd|pwd|private[_-]?key|client[_-]?secret|credentials?)[\"']?"
                 r"\s*[:=]\s*[\"']?)([^\s\"',;&}]+)"), r"\1" + REDACTED),
     # e-mail addresses
@@ -97,9 +117,18 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
-def _secret_values() -> set[str]:
-    """Live secrets known to the engine (the MCP token), redacted literally wherever they appear."""
-    values: set[str] = set()
+def _secret_values(store=None) -> set[str]:
+    """Live secrets known to the engine (MCP token, webhook settings), redacted literally wherever they appear."""
+    values: set[str] = known_secrets()
+    if store is not None:
+        try:
+            settings = store.get_settings()
+            for key in ("webhook_discord_url", "webhook_telegram_token", "webhook_telegram_chat_id"):
+                v = str(settings.get(key) or "").strip()
+                if len(v) >= 4:
+                    values.add(v)
+        except Exception:  # noqa: BLE001 - best effort
+            pass
     try:
         from .mcp_settings import SETTINGS_FILE
 
@@ -144,7 +173,7 @@ class RedactingFilter(logging.Filter):
             msg = record.getMessage()
         except Exception:  # noqa: BLE001
             return True
-        clean = sanitize(msg)
+        clean = sanitize(msg, known_secrets())
         if clean != msg:
             record.msg, record.args = clean, None
         return True
@@ -200,7 +229,7 @@ def collect_logs(directories: Iterable[Path]) -> list[Path]:
 
 def build_bundle(store=None, extra_dirs: Iterable[Path] = (), extra_env: dict | None = None) -> bytes:
     """The diagnostics ``.zip`` (sanitized) as bytes."""
-    secrets = _secret_values()
+    secrets = _secret_values(store)
     users = _user_names()
     buf = io.BytesIO()
     logs = collect_logs([log_dir(), *extra_dirs])

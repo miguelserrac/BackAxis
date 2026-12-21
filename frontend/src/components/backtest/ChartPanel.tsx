@@ -1,10 +1,11 @@
 import clsx from "clsx";
-import { AlertTriangle, CandlestickChart, Check, Layers, Maximize2, Minimize2, Play, ShieldCheck, Waves } from "lucide-react";
+import { AlertTriangle, CandlestickChart, Check, Layers, Maximize2, Minimize2, NotebookPen, Play, ShieldCheck, Waves } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { BacktestChart, type ChartLabels, type ChartToggles } from "../charts/BacktestChart";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { AssumptionsChip } from "./Assumptions";
+import { sendResultToPaper } from "../../lib/paperActions";
 import { Button, IconButton } from "../ui/Button";
 import { Segmented } from "../ui/Field";
 import { Badge, EmptyState, Skeleton } from "../ui/Misc";
@@ -61,6 +62,8 @@ function WarningsChip({ warnings }: { warnings: GuardWarning[] }) {
             n ? "text-warn" : "text-ink-3",
           )}
           title={t("warnings.title")}
+          aria-label={`${t("warnings.title")}: ${n}`}
+          aria-expanded={open}
         >
           {n ? <AlertTriangle className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
           <span className="num">{n}</span>
@@ -163,6 +166,11 @@ export function ChartPanel({ variant = "inline" }: { variant?: "inline" | "fulls
               <>
                 <span className="num text-[13px] font-semibold text-ink">{result.request.symbol}</span>
                 <Badge tone="accent">{strategyName(result.strategy.id, result.strategy.name)}</Badge>
+                {result.notes?.includes("demo_data") && (
+                  <span title={t("onboarding.demoBody")}>
+                    <Badge>{t("onboarding.demoBadge")}</Badge>
+                  </span>
+                )}
               </>
             )}
             {result.request.direction && result.request.direction !== "long" && <Badge>{tx(`risk.directions.${result.request.direction}`, "")}</Badge>}
@@ -177,6 +185,11 @@ export function ChartPanel({ variant = "inline" }: { variant?: "inline" | "fulls
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {result && <AssumptionsChip result={result} />}
+          {result && (
+            <IconButton label={t("scanner.sendPaper")} onClick={() => void sendResultToPaper(result)}>
+              <NotebookPen className="h-3.5 w-3.5" />
+            </IconButton>
+          )}
           {result && <WarningsChip warnings={result.warnings} />}
           <Segmented size="sm" value={prefs.chartStyle} onChange={(v: SeriesStyle) => prefs.set({ chartStyle: v })}
             options={(["candles", "heikin", "line", "area"] as const).map((s) => ({ value: s, label: tx(`chartPro.styles.${s}`, s) }))} />

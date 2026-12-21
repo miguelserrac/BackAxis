@@ -38,6 +38,8 @@ export const esWindows: DictionaryWindows = {
       optimize: "Optimizar",
       portfolio: "Cartera",
       builder: "Constructor de estrategias",
+      scanner: "Escáner de señales",
+      paper: "Paper Trading",
     },
   },
 };

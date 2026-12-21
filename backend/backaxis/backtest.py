@@ -24,6 +24,7 @@ from .logbook import RunLog
 from .metrics import compute_metrics, drawdown
 from .metrics import periods_per_year as observed_ppy
 from .registry import resolve
+from .repro import reproducibility
 from .schemas import BacktestRequest, CompareRequest
 from .strategies import Signals, Strategy
 
@@ -231,9 +232,14 @@ def _log_intrabar(log: RunLog, ib: dict) -> None:
 def data_status(log: RunLog, symbol: str, adjustment: str | None) -> dict:
     return {
         "offline": bool(log.flags.get("offline")),
+        "fetch_failed": bool(log.flags.get("fetch_failed")),
         "sources": dict(log.flags.get("sources", {})),
         "adjustment": adjustment,
     }
+
+
+def is_demo(symbol: str) -> bool:
+    return symbol.strip().upper().startswith("DEMO:")
 
 
 def notes_for(*asset_classes: str) -> list[str]:
@@ -263,9 +269,12 @@ def run_backtest(md: MarketData, req: BacktestRequest, store=None) -> dict:
     intrabar = sim.intrabar.to_dict(prep.sub_timeframe)
     _log_intrabar(log, intrabar)
     quality = inspect_series(df, req.timeframe, prep.profile.asset_class)
-    if quality["total"]:
+    if quality["structural_errors"]:
         issues = ", ".join(f"{k}={v}" for k, v in quality["issues"].items() if v)
         log.warn(tr("Data quality: {details} (see Data / Cache inspector)", details=issues))
+    if quality["extreme_moves"]:
+        log.info(tr("Extreme moves: {n} bars far outside recent volatility (informational, usually genuine market moves)",
+                    n=quality["extreme_moves"]))
 
     cut = analytics.split_index(df.index, req.oos_mode, req.oos_ratio, req.oos_date)
     split = None
@@ -305,7 +314,9 @@ def run_backtest(md: MarketData, req: BacktestRequest, store=None) -> dict:
     out["intrabar"] = intrabar
     out["data_quality"] = compact_summary(quality)
     out["data_status"] = data_status(log, req.symbol, md.resolve_adjustment(req.symbol, req.price_adjustment))
-    out["notes"] = notes_for(prep.profile.asset_class)
+    adjustment = md.resolve_adjustment(req.symbol, req.price_adjustment)
+    out["notes"] = ["demo_data"] if is_demo(req.symbol) else notes_for(prep.profile.asset_class)
+    out["reproducibility"] = reproducibility(df, req, adjustment, engine_kind)
     out["log"] = log.entries
     out["timing_ms"] = {"data": (t_data - t0) * 1000, "engine": (t_sim - t_data) * 1000}
     return out

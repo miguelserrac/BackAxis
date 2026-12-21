@@ -2,6 +2,7 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect } from "react";
 import { CommandPalette } from "./components/layout/CommandPalette";
 import { EngineBanner } from "./components/layout/EngineBanner";
+import { Onboarding } from "./components/layout/Onboarding";
 import { NavRail } from "./components/layout/NavRail";
 import { Ribbon } from "./components/layout/Ribbon";
 import { SaveSnapshotDialog } from "./components/layout/SaveSnapshotDialog";
@@ -33,10 +34,13 @@ import { BuilderView } from "./views/BuilderView";
 import { CompareView } from "./views/CompareView";
 import { DataView } from "./views/DataView";
 import { OptimizeView } from "./views/OptimizeView";
+import { PaperView } from "./views/PaperView";
 import { PortfolioView } from "./views/PortfolioView";
+import { ScannerView } from "./views/ScannerView";
 import { SettingsView } from "./views/SettingsView";
 
-const VIEWS: View[] = ["backtest", "compare", "optimize", "portfolio", "builder", "data", "settings"];
+// Ctrl+1…9 follow this order (Scanner and Paper Trading were added as 8 and 9).
+const VIEWS: View[] = ["backtest", "compare", "optimize", "portfolio", "builder", "data", "settings", "scanner", "paper"];
 
 const VIEW_COMPONENTS: Record<View, () => React.ReactNode> = {
   backtest: BacktestView,
@@ -46,6 +50,8 @@ const VIEW_COMPONENTS: Record<View, () => React.ReactNode> = {
   builder: BuilderView,
   data: DataView,
   settings: SettingsView,
+  scanner: ScannerView,
+  paper: PaperView,
 };
 
 const CURRENCY_SYMBOLS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
@@ -270,6 +276,7 @@ function WorkspaceApp() {
         <CommandPalette />
         <ShortcutsDialog />
         <SaveSnapshotDialog />
+        <Onboarding />
         <Toaster />
       </div>
     </MotionConfig>

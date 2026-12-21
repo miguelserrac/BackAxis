@@ -339,7 +339,8 @@ def test_mcp_endpoint_end_to_end(client):
     tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, headers=H | PROTO).json()
     names = {t["name"] for t in tools["result"]["tools"]}
     assert names == {"list_strategies", "list_cached_tickers", "get_market_data_summary", "run_backtest", "compare_strategies",
-                     "optimize_parameters", "get_trade_log", "run_monte_carlo", "run_walk_forward", "run_portfolio_backtest"}
+                     "optimize_parameters", "get_trade_log", "run_monte_carlo", "run_walk_forward", "run_portfolio_backtest",
+                     "run_signal_scanner"}
     run = call(client, "run_backtest", BASE | {"params": {"fast": 10, "slow": 40}})
     assert not run.get("isError") and run["structuredContent"]["metrics"]["total_trades"] > 0
     run_id = run["structuredContent"]["run_id"]

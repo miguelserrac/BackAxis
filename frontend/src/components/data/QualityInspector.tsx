@@ -5,13 +5,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/api";
 import { fmt } from "../../lib/format";
-import type { CachedSeries, QualityIssue, QualityReport } from "../../lib/types";
+import type { CachedSeries, InfoFinding, QualityIssue, QualityReport, StructuralIssue } from "../../lib/types";
 import { Button } from "../ui/Button";
 import { NumberInput } from "../ui/Field";
 import { Badge, Skeleton } from "../ui/Misc";
 import { Dialog } from "../ui/Overlay";
 
-const ORDER: QualityIssue[] = ["duplicates", "unsorted", "missing", "non_positive", "ohlc_inconsistent", "bad_ticks", "gaps"];
+const STRUCTURAL: StructuralIssue[] = ["duplicates", "unsorted", "missing", "non_positive", "ohlc_inconsistent"];
+const INFORMATIONAL: InfoFinding[] = ["extreme_moves", "gaps"];
 
 /** Integrity report of one cached series (duplicates, NaN, OHLC, bad ticks, gaps; UTC timestamps). */
 export function QualityInspector({ series, onClose }: { series: CachedSeries | null; onClose: () => void }) {
@@ -83,7 +84,7 @@ export function QualityInspector({ series, onClose }: { series: CachedSeries | n
       ) : (
         <div className="space-y-3 text-xs" data-selectable>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Badge tone={report.severity === "ok" ? "pos" : report.severity === "warn" ? "warn" : "neg"}>{tx(`robust.quality.severity.${report.severity}`, report.severity)}</Badge>
+            <Badge tone={report.severity === "error" ? "neg" : "neutral"}>{tx(`robust.quality.severity.${report.severity}`, report.severity)}</Badge>
             <Badge>{tx(`robust.quality.calendar.${report.calendar}`, report.calendar)}</Badge>
             {report.adjustment === "price_return" && <Badge>{t("robust.adjustment.modes.price_return")}</Badge>}
           </div>
@@ -99,25 +100,51 @@ export function QualityInspector({ series, onClose }: { series: CachedSeries | n
             <dt className="text-ink-3">{t("robust.quality.maxGap")}</dt>
             <dd className="num text-right text-ink-2">{t("robust.quality.days", { n: fmt.num(report.max_gap_days, 1) })}</dd>
           </dl>
-          <table className="w-full">
-            <tbody className="divide-y divide-line/70">
-              {ORDER.map((k, i) => {
-                const n = report.issues[k] ?? 0;
-                const samples = report.samples[k] ?? [];
-                return (
-                  <motion.tr key={k} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.03 }}>
-                    <td className="py-1.5 text-ink-2">{tx(`robust.quality.issues.${k}`, k)}</td>
-                    <td className="num py-1.5 pl-2 text-[10.5px] text-ink-3">{samples.length ? samples.map((ts) => fmt.date(ts, intraday)).join(", ") : ""}</td>
-                    <td className={clsx("num py-1.5 text-right font-medium", n === 0 ? "text-ink-3" : k === "bad_ticks" || k === "gaps" ? "text-warn" : "text-neg")}>{fmt.int(n)}</td>
-                  </motion.tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <FindingsTable
+            title={t("robust.quality.structural")}
+            kinds={STRUCTURAL}
+            counts={report.issues}
+            samples={report.samples}
+            intraday={intraday}
+            tone="neg"
+          />
+          <FindingsTable
+            title={t("robust.quality.informational")}
+            kinds={INFORMATIONAL}
+            counts={report.informational}
+            samples={report.samples}
+            intraday={intraday}
+            tone="muted"
+          />
+          <p className="text-[10.5px] leading-relaxed text-ink-3">{t("robust.quality.extremeHint")}</p>
           {report.total === 0 && <p className="text-ink-3">{t("robust.quality.none")}</p>}
           <p className="text-[10.5px] leading-relaxed text-ink-3">{t("robust.quality.utcNote")}</p>
         </div>
       )}
     </Dialog>
+  );
+}
+
+function FindingsTable<K extends QualityIssue>({ title, kinds, counts, samples, intraday, tone }: { title: string; kinds: K[]; counts: Partial<Record<K, number>>; samples: Partial<Record<QualityIssue, number[]>>; intraday: boolean; tone: "neg" | "muted" }) {
+  const { tx } = useT();
+  return (
+    <section>
+      <h4 className="eyebrow mb-1 font-semibold">{title}</h4>
+      <table className="w-full">
+        <tbody className="divide-y divide-line/70">
+          {kinds.map((k, i) => {
+            const n = counts[k] ?? 0;
+            const list = samples[k] ?? [];
+            return (
+              <motion.tr key={k} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.03 }}>
+                <td className="py-1.5 text-ink-2">{tx(`robust.quality.issues.${k}`, k)}</td>
+                <td className="num py-1.5 pl-2 text-[10.5px] text-ink-3">{list.length ? list.map((ts) => fmt.date(ts, intraday)).join(", ") : ""}</td>
+                <td className={clsx("num py-1.5 text-right font-medium", n === 0 ? "text-ink-3" : tone === "neg" ? "text-neg" : "text-ink-2")}>{fmt.int(n)}</td>
+              </motion.tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
   );
 }

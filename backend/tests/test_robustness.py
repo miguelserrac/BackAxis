@@ -107,7 +107,7 @@ def test_backtest_reports_intrabar_assumption(market_data):
     assert any("ambiguous" in e["msg"] for e in res["log"])
     assert res["request"]["intrabar_policy"] == "optimistic"
     assert res["notes"] == ["survivorship_bias"]
-    assert res["data_quality"]["severity"] in ("ok", "warn", "error")
+    assert res["data_quality"]["severity"] in ("ok", "info", "error")
     assert res["data_status"]["offline"] is False
 
     sub = run_backtest(market_data, req.model_copy(update={"intrabar_policy": "sub_timeframe"}))
@@ -244,15 +244,18 @@ def test_inspector_detects_every_issue_kind():
     issues = rep["issues"]
     assert issues["duplicates"] == 1 and issues["unsorted"] >= 1
     assert issues["missing"] == 1 and issues["non_positive"] == 1
-    assert issues["ohlc_inconsistent"] >= 1 and issues["bad_ticks"] >= 1
-    assert issues["gaps"] == 1 and rep["severity"] == "error"
+    assert issues["ohlc_inconsistent"] >= 1
+    assert "extreme_moves" not in issues and "gaps" not in issues  # informational, not errors
+    assert rep["extreme_moves"] >= 1 and rep["gaps"] == 1
+    assert rep["total"] == rep["structural_errors"] == sum(issues.values()) and rep["severity"] == "error"
     assert rep["samples"]["missing"] == [int(df.index[50].timestamp())]
 
 
 def test_inspector_calendars_crypto_vs_sessions():
     weekdays = make_ohlcv(120, start="2023-01-02", freq="B")
-    assert inspect_series(weekdays, "1d", "equity")["issues"]["gaps"] == 0  # weekends are normal
-    assert inspect_series(weekdays, "1d", "crypto")["issues"]["gaps"] > 0  # 24/7 market: weekends are holes
+    assert inspect_series(weekdays, "1d", "equity")["gaps"] == 0  # weekends are normal
+    crypto = inspect_series(weekdays, "1d", "crypto")
+    assert crypto["gaps"] > 0 and crypto["severity"] == "info"  # 24/7 market: weekends are holes, not errors
     clean = make_ohlcv(300, start="2023-01-01", freq="D")
     rep = inspect_series(clean, "1d", "crypto")
     assert rep["severity"] == "ok" and rep["total"] == 0
@@ -269,7 +272,8 @@ def test_cache_quality_endpoint(store, market_data):
     assert r.status_code == 200
     body = r.json()
     assert body["rows"] > 200 and body["symbol"] == "SPY" and body["timezone"] == "America/New_York"
-    assert set(body["issues"]) >= {"duplicates", "missing", "ohlc_inconsistent", "bad_ticks", "gaps"}
+    assert set(body["issues"]) == {"duplicates", "unsorted", "missing", "non_positive", "ohlc_inconsistent"}
+    assert set(body["informational"]) == {"extreme_moves", "gaps"}
 
 
 def test_session_filter_follows_exchange_clock_across_dst():
@@ -592,3 +596,20 @@ def test_diagnostics_endpoint_returns_zip(isolated_logging, store, market_data):
     assert "environment.json" in zipfile.ZipFile(io.BytesIO(r.content)).namelist()
     env = client.get("/api/diagnostics/environment").json()
     assert env["database"]["schema_version"] >= 3
+
+
+def test_extreme_moves_are_informational_not_errors():
+    """A crash-like but structurally valid bar is an extreme move; only broken bars are errors."""
+    df = make_ohlcv(300, start="2023-01-01", freq="D")
+    k = 200
+    df.iloc[k, df.columns.get_loc("close")] = df.iloc[k - 1]["close"] * 0.55  # -45 % in one bar
+    df.iloc[k, df.columns.get_loc("low")] = df.iloc[k]["close"] * 0.99
+    rep = inspect_series(df, "1d", "crypto")
+    # The crash bar (and the rebound to the original level right after it) are extreme moves.
+    assert rep["extreme_moves"] >= 1 and int(df.index[k].timestamp()) in rep["samples"]["extreme_moves"]
+    assert rep["structural_errors"] == 0 and rep["total"] == 0 and rep["severity"] == "info"
+    # The same bar made structurally broken is an error, not an extreme move.
+    df.iloc[k, df.columns.get_loc("high")] = df.iloc[k]["low"] * 0.5
+    rep2 = inspect_series(df, "1d", "crypto")
+    assert rep2["issues"]["ohlc_inconsistent"] == 1 and rep2["severity"] == "error"
+    assert int(df.index[k].timestamp()) not in rep2["samples"]["extreme_moves"]

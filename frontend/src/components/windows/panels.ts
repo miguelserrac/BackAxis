@@ -1,4 +1,4 @@
-import { BarChart3, Blocks, CandlestickChart, Dices, FileSpreadsheet, GitCompareArrows, Grid3x3, ListOrdered, PieChart, Scale, ScatterChart, type LucideIcon } from "lucide-react";
+import { BarChart3, Blocks, CandlestickChart, Dices, FileSpreadsheet, GitCompareArrows, Grid3x3, ListOrdered, NotebookPen, PieChart, Radar, Scale, ScatterChart, type LucideIcon } from "lucide-react";
 import type { View } from "../../store/app";
 
 /**
@@ -6,7 +6,7 @@ import type { View } from "../../store/app";
  * here (plus its renderer in PanelContent and its name in i18n `windows.panels`)
  * is all a new module needs to support pop-out.
  */
-export const PANEL_KINDS = ["chart", "trades", "metrics", "tearsheet", "mae", "montecarlo", "comparison", "compare", "optimize", "portfolio", "builder"] as const;
+export const PANEL_KINDS = ["chart", "trades", "metrics", "tearsheet", "mae", "montecarlo", "comparison", "compare", "optimize", "portfolio", "builder", "scanner", "paper"] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
 
 export type BottomTabKind = "trades" | "metrics" | "tearsheet" | "mae" | "montecarlo" | "comparison";
@@ -33,6 +33,8 @@ export const PANELS: Record<PanelKind, PanelDef> = {
   optimize: { icon: Grid3x3, size: [1280, 800], view: "optimize" },
   portfolio: { icon: PieChart, size: [1280, 800], view: "portfolio" },
   builder: { icon: Blocks, size: [1280, 800], view: "builder" },
+  scanner: { icon: Radar, size: [1240, 760], view: "scanner" },
+  paper: { icon: NotebookPen, size: [1240, 780], view: "paper" },
 };
 
 export const isPanelKind = (k: string | null | undefined): k is PanelKind => !!k && (PANEL_KINDS as readonly string[]).includes(k);

@@ -21,7 +21,12 @@ import type {
   CompareResult,
   GridAxis,
   JobStatus,
+  NotifyEvent,
+  PaperJournal,
+  PaperTradeInput,
   QualityReport,
+  Reproducibility,
+  ScanResult,
   OptimizeResult,
   SavedBacktest,
   Settings,
@@ -141,8 +146,9 @@ export const api = {
       "cache",
     ),
   savedBacktests: (withCurve = false) => request<SavedBacktest[]>(`/api/backtests${withCurve ? "?with_curve=true" : ""}`),
-  saveBacktest: (name: string, req: BacktestRequest, summary: Record<string, unknown>, tags: string[] = [], notes = "", curve: [number, number][] = []) =>
-    notifying(post<{ id: number }>("/api/backtests", { name, request: req, summary, tags, notes, curve }), "snapshots"),
+  saveBacktest: (name: string, req: BacktestRequest, summary: Record<string, unknown>, tags: string[] = [], notes = "", curve: [number, number][] = [], repro: Partial<Reproducibility> = {}) =>
+    notifying(post<{ id: number }>("/api/backtests", { name, request: req, summary, tags, notes, curve, repro }), "snapshots"),
+  snapshotDataCheck: () => request<Record<string, { status: "match" | "changed" | "missing" | "unknown"; current_hash?: string }>>("/api/backtests/data-check", { timeoutMs: 30_000 }),
   updateBacktest: (id: number, patch: { name?: string; tags?: string[]; notes?: string }) =>
     notifying(request<{ ok: boolean }>(`/api/backtests/${id}`, { method: "PATCH", body: JSON.stringify(patch) }), "snapshots"),
   walkForward: (base: BacktestRequest, x: GridAxis, y: GridAxis | null, metric: string, folds: number, train_ratio: number, mode: "rolling" | "anchored", jobId?: string) =>
@@ -151,17 +157,33 @@ export const api = {
       body: JSON.stringify({ base, x, y, metric, folds, train_ratio, mode }),
       timeoutMs: 1_800_000,
     }),
-  monteCarlo: (base: BacktestRequest, iterations: number, method: string, ruin_threshold_pct: number, jobId?: string) =>
+  monteCarlo: (base: BacktestRequest, iterations: number, method: string, ruin_threshold_pct: number, jobId?: string, seed: number | null = null) =>
     request<MonteCarloResult>(withJob("/api/montecarlo", jobId), {
       method: "POST",
-      body: JSON.stringify({ base, iterations, method, ruin_threshold_pct }),
+      body: JSON.stringify({ base, iterations, method, ruin_threshold_pct, seed }),
       timeoutMs: 600_000,
     }),
+  scan: (body: { symbols: string[]; watchlist_id: number | null; strategies: { strategy: string; params: Record<string, unknown>; custom_spec?: unknown }[]; timeframe: string; lookback_bars: number; price_adjustment?: string }, jobId?: string) =>
+    notifying(request<ScanResult>(withJob("/api/scanner", jobId), { method: "POST", body: JSON.stringify(body), timeoutMs: 900_000 }), "cache"),
+  paper: () => request<PaperJournal>("/api/paper"),
+  savePaperTrade: (t: Partial<PaperTradeInput>, id?: number) =>
+    notifying(
+      id ? request<{ id: number }>(`/api/paper/${id}`, { method: "PUT", body: JSON.stringify(t) }) : post<{ id: number }>("/api/paper", t),
+      "paper",
+    ),
+  deletePaperTrade: (id: number) => notifying(request<{ ok: boolean }>(`/api/paper/${id}`, { method: "DELETE" }), "paper"),
+  paperCsv: async () => {
+    const buf = await request<ArrayBuffer>("/api/paper/export.csv", { raw: true });
+    return new TextDecoder().decode(buf);
+  },
+  notify: (event: NotifyEvent, title: string, body: string) => post<{ queued: boolean }>("/api/notify", { event, title, body }),
+  notifyTest: (channel: "discord" | "telegram" | "all" = "all") =>
+    post<{ results: Record<string, string>; configured: Record<string, boolean> }>("/api/notify/test", { channel }),
   job: (id: string) => request<JobStatus>(`/api/jobs/${encodeURIComponent(id)}`, { timeoutMs: 5000 }),
   cancelJob: (id: string) => post<JobStatus>(`/api/jobs/${encodeURIComponent(id)}/cancel`, {}),
-  quality: (key: string, timeframe: string, badTickSigma?: number) =>
+  quality: (key: string, timeframe: string, extremeSigma?: number) =>
     request<QualityReport>(
-      `/api/cache/quality?symbol=${encodeURIComponent(key)}&timeframe=${timeframe}${badTickSigma ? `&bad_tick_sigma=${badTickSigma}` : ""}`,
+      `/api/cache/quality?symbol=${encodeURIComponent(key)}&timeframe=${timeframe}${extremeSigma ? `&extreme_sigma=${extremeSigma}` : ""}`,
       { timeoutMs: 30_000 },
     ),
   diagnosticsBundle: () => request<ArrayBuffer>("/api/diagnostics/bundle", { raw: true, timeoutMs: 60_000 }),

@@ -65,7 +65,7 @@ export function ShortcutsDialog() {
         ))}
         <div className="flex items-center justify-between py-1.5 text-xs">
           <span className="text-ink-2">{t("shortcutsDialog.views")}</span>
-          <kbd>Ctrl 1 – 7</kbd>
+          <kbd>Ctrl 1 – 9</kbd>
         </div>
       </div>
     </Dialog>

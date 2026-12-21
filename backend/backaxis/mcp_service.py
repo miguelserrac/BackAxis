@@ -66,6 +66,8 @@ class McpLimits:
     max_portfolio_symbols: int = 10
     max_trade_page: int = 200
     max_concurrent_jobs: int = 2
+    max_scan_symbols: int = 15
+    max_scan_strategies: int = 3
     #: Network downloads allowed per sliding window (cache hits are free).
     downloads_per_window: int = 20
     download_window_s: float = 300.0
@@ -684,6 +686,41 @@ class McpService:
             "ruin_threshold_pct": res["ruin_threshold_pct"],
             "elapsed_ms": res["elapsed_ms"],
         })
+
+    def run_signal_scanner(self, symbols: list[str], strategies: list[dict], timeframe: str = "1d",
+                           only_active: bool = False) -> dict:
+        from .scanner import run_scan
+        from .schemas import ScanRequest
+
+        clean = list(dict.fromkeys(check_symbol(s) for s in symbols))
+        if not clean:
+            raise ToolInputError("symbols must contain at least one ticker.")
+        if len(clean) > self.limits.max_scan_symbols:
+            raise ToolInputError(f"Too many symbols ({len(clean)}); max {self.limits.max_scan_symbols}.")
+        if not strategies or len(strategies) > self.limits.max_scan_strategies:
+            raise ToolInputError(f"Give between 1 and {self.limits.max_scan_strategies} strategies.")
+        choices = []
+        for raw in strategies:
+            try:
+                ch = StrategyChoice.model_validate(raw)
+            except ValidationError as exc:
+                raise ToolInputError(_validation_message(exc)) from exc
+            strat = self._strategy(ch.strategy)
+            choices.append({"strategy": ch.strategy, "params": check_params(strat, ch.params)})
+        try:
+            req = ScanRequest(symbols=clean, strategies=choices, timeframe=check_timeframe(timeframe))
+        except ValidationError as exc:
+            raise ToolInputError(_validation_message(exc)) from exc
+        with self._guarded(heavy=True):
+            res = run_scan(self._md(), req, self._store())
+        rows = [
+            {k: r.get(k) for k in ("symbol", "strategy", "signal", "regime", "regime_aligned", "close", "source", "error")}
+            | {"bar_time": iso(r.get("bar_time"))}
+            for r in res["rows"] if not only_active or (r.get("ok") and r.get("signal") != "none")
+        ]
+        return compact({"timeframe": res["timeframe"], "scanned": len(clean), "active": res["active"],
+                        "errors": res["errors"], "rows": rows,
+                        "note": "Signals are evaluated on the last closed bar and would execute at the next open."})
 
     def run_walk_forward(self, x: dict, y: dict | None = None, metric: str = "sharpe", folds: int = 5,
                          train_ratio: float = 0.7, mode: str = "rolling", **args: Any) -> dict:

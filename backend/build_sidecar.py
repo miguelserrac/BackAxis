@@ -36,6 +36,8 @@ def main() -> None:
         "--paths", str(HERE),
         "--collect-submodules", "uvicorn",
         "--collect-submodules", "backaxis",
+        # Bundled synthetic demo dataset (first launch works offline).
+        "--collect-data", "backaxis",
         # MCP server (Streamable HTTP + stdio): SDK, wire types and the metadata they read at runtime
         "--collect-submodules", "mcp.server",
         "--collect-submodules", "mcp.shared",

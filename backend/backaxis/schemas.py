@@ -213,7 +213,7 @@ class MonteCarloRequest(BaseModel):
     iterations: int = Field(1000, ge=100, le=5000)
     method: Literal["trades_bootstrap", "trades_shuffle", "returns_bootstrap"] = "trades_bootstrap"
     ruin_threshold_pct: float = Field(30.0, gt=0, le=100)
-    seed: int | None = 42
+    seed: int | None = Field(42, ge=0, le=2**31 - 1)  # None: a random seed is drawn and returned
 
 
 class PortfolioRequest(BaseModel):
@@ -298,8 +298,61 @@ class SaveBacktestRequest(BaseModel):
     tags: list[str] = Field(default_factory=list, max_length=20)
     notes: str = Field("", max_length=5000)
     curve: list[list[float]] = Field(default_factory=list, max_length=2000)  # [[time, growth], ...]
+    # data_hash, engine version, intrabar policy, costs and seed (see backaxis.repro)
+    repro: dict[str, Any] = Field(default_factory=dict)
 
 
 class SeriesRef(BaseModel):
     symbol: str
     timeframe: Timeframe
+
+
+class ScanStrategy(BaseModel):
+    strategy: str = Field(..., min_length=1, max_length=80)
+    params: dict[str, Any] = Field(default_factory=dict)
+    custom_spec: dict[str, Any] | None = None
+
+
+class ScanRequest(BaseModel):
+    symbols: list[str] = Field(default_factory=list, max_length=100)
+    watchlist_id: int | None = None
+    strategies: list[ScanStrategy] = Field(..., min_length=1, max_length=6)
+    timeframe: Timeframe = "1d"
+    lookback_bars: int = Field(400, ge=60, le=5000)
+    trend_ema: int = Field(200, ge=5, le=1000)
+    price_adjustment: Literal["total_return", "price_return"] = "total_return"
+
+
+class PaperTradeRequest(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=64)
+    strategy: str = Field("", max_length=120)
+    reference: str = Field("", max_length=200)
+    direction: Literal[1, -1] = 1
+    signal_time: int | None = None
+    signal_price: float | None = Field(None, gt=0)
+    entry_time: int | None = None
+    entry_price: float | None = Field(None, gt=0)
+    quantity: float = Field(0.0, ge=0)
+    stop_loss: float | None = Field(None, gt=0)
+    take_profit: float | None = Field(None, gt=0)
+    exit_time: int | None = None
+    exit_price: float | None = Field(None, gt=0)
+    fees: float = Field(0.0, ge=0)
+    expected_return_pct: float | None = Field(None, ge=-100, le=10_000)
+    notes: str = Field("", max_length=2000)
+    source: Literal["manual", "scanner", "backtest"] = "manual"
+
+    @field_validator("symbol")
+    @classmethod
+    def _sym(cls, v: str) -> str:
+        return v.strip().upper()
+
+
+class NotifyRequest(BaseModel):
+    event: Literal["jobs", "breakers", "engine", "scanner", "test"]
+    title: str = Field(..., min_length=1, max_length=200)
+    body: str = Field("", max_length=1500)
+
+
+class WebhookTestRequest(BaseModel):
+    channel: Literal["discord", "telegram", "all"] = "all"

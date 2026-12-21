@@ -70,7 +70,10 @@ export function metricsToCsv(r: BacktestResult): string {
     ["price_adjustment", r.data_status?.adjustment ?? "n/a"],
     ["data_offline", r.data_status?.offline ? "true" : "false"],
     ["data_quality", q?.severity ?? "ok"],
+    ["data_structural_errors", q?.structural_errors ?? q?.total ?? 0],
     ...Object.entries(q?.issues ?? {}).map(([k, v]) => [`data_${k}`, v] as [string, unknown]),
+    ["data_extreme_moves_informational", q?.extreme_moves ?? 0],
+    ["data_gaps_informational", q?.gaps ?? 0],
     ...((r.notes ?? []).map((n) => ["note", n]) as [string, unknown][]),
   ];
   return ["metric,value", ...Object.entries(r.metrics).map(([k, v]) => `${k},${v ?? ""}`), ...meta.map(([k, v]) => `${k},${v ?? ""}`)].join("\n") + "\n";
