@@ -77,6 +77,14 @@ A native desktop workspace to design, test, compare and optimize trading strateg
     <td align="center"><sub>Grid-search optimization heatmap</sub></td>
     <td align="center"><sub>Multi-strategy / multi-asset comparison</sub></td>
   </tr>
+  <tr>
+    <td><img src="docs/screenshots/scanner.png" alt="Signal Scanner on a watchlist" /></td>
+    <td><img src="docs/screenshots/paper.png" alt="Paper Trading journal with slippage and live drift" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Signal Scanner: current signals on the last closed bar</sub></td>
+    <td align="center"><sub>Paper Trading: simulated trades vs. the backtest</sub></td>
+  </tr>
 </table>
 
 ### Keyboard shortcuts

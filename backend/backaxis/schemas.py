@@ -321,6 +321,8 @@ class ScanRequest(BaseModel):
     lookback_bars: int = Field(400, ge=60, le=5000)
     trend_ema: int = Field(200, ge=5, le=1000)
     price_adjustment: Literal["total_return", "price_return"] = "total_return"
+    # Same meaning as in a backtest: the signals the strategy would act on.
+    direction: Literal["long", "short", "both"] = "long"
 
 
 class PaperTradeRequest(BaseModel):

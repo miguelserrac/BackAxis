@@ -143,7 +143,7 @@ export function PaperView() {
 
       <div className="flex min-h-0 flex-1 gap-2.5">
         <Card
-          className="min-w-0 flex-[3]"
+          className="min-w-0 flex-1"
           title={
             <>
               <NotebookPen className="h-4 w-4 text-ink-3" aria-hidden /> {t("paper.title")}
@@ -179,12 +179,12 @@ export function PaperView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line/70">
-                  {data.trades.map((tr, ri) => (
+                  {[...data.trades].reverse().map((tr, ri) => (
                     <tr key={tr.id} className="row-in hover:bg-surface-2" style={{ animationDelay: `${Math.min(ri, 20) * 25}ms` }}>
                       <td className="px-3 py-1.5">
                         <div className="num font-semibold text-ink">{tr.symbol}</div>
-                        <div className="max-w-[220px] truncate text-[10.5px] text-ink-3" title={tr.reference || tr.notes}>
-                          {tr.strategy ? strategyName(tr.strategy, tr.strategy) : ""} {tr.reference && `· ${tr.reference}`}
+                        <div className="max-w-[180px] truncate text-[10.5px] text-ink-3" title={tr.reference || tr.notes}>
+                          {tr.reference || (tr.strategy ? strategyName(tr.strategy, tr.strategy) : "")}
                         </div>
                       </td>
                       <td className="px-3 py-1.5 text-ink-2">{tx(`paper.directions.${tr.direction}`, String(tr.direction))}</td>
@@ -192,7 +192,7 @@ export function PaperView() {
                       <td className="num px-3 py-1.5 text-right text-ink-2">{tr.signal_price ? fmt.price(tr.signal_price) : "—"}</td>
                       <td className="num px-3 py-1.5 text-right text-ink">{tr.entry_price ? fmt.price(tr.entry_price) : "—"}</td>
                       <td className="num px-3 py-1.5 text-right text-ink-2">{tr.exit_price ? fmt.price(tr.exit_price) : tr.mark_price ? <span className="text-ink-3">{fmt.price(tr.mark_price)}</span> : "—"}</td>
-                      <td className="num px-3 py-1.5 text-right text-ink-2">{fmt.num(tr.quantity, 4)}</td>
+                      <td className="num px-3 py-1.5 text-right text-ink-2">{fmt.num(tr.quantity, Number.isInteger(tr.quantity) ? 0 : 2)}</td>
                       <td className={clsx("num px-3 py-1.5 text-right font-medium", toneClass(tr.pnl ?? tr.unrealized_pnl))}>{fmt.money(tr.pnl ?? tr.unrealized_pnl)}</td>
                       <td className={clsx("num px-3 py-1.5 text-right", toneClass(tr.return_pct))}>{fmt.pct(tr.return_pct, 2)}</td>
                       <td className="num px-3 py-1.5 text-right text-ink-2">{fmt.pct(tr.slippage_drift_pct, 2)}</td>
@@ -216,7 +216,7 @@ export function PaperView() {
           <p className="border-t border-line px-3.5 py-1.5 text-[10.5px] text-ink-3">{t("paper.disclaimer")}</p>
         </Card>
 
-        <Card className="hidden min-w-[320px] flex-[2] lg:flex" title={t("paper.equity")} bodyClass="p-3">
+        <Card className="hidden w-[340px] shrink-0 xl:flex 2xl:w-[440px]" title={t("paper.equity")} bodyClass="p-3">
           {curve.length > 1 ? (
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={curve} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>

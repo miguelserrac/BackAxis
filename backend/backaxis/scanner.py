@@ -62,15 +62,20 @@ def _start_for(timeframe: str, bars: int, continuous: bool, now: datetime | None
     return (now or datetime.now(timezone.utc)) - timedelta(seconds=seconds * factor)
 
 
-def classify_signal(signals, i: int) -> str:
+def classify_signal(signals, i: int, direction: str = "long") -> str:
+    """Signal at bar ``i`` for the traded direction, exactly as the backtester reads it:
+    long-only ignores short entries (a bearish cross is an exit), short-only ignores
+    long entries, and both directions report entries before exits."""
     def at(series) -> bool:
         return series is not None and bool(np.asarray(series)[i])
 
-    if at(signals.entries):
+    long_ok = direction in ("long", "both")
+    short_ok = direction in ("short", "both")
+    if long_ok and at(signals.entries):
         return "long_entry"
-    if at(signals.short_entries):
+    if short_ok and at(signals.short_entries):
         return "short_entry"
-    if at(signals.exits) or at(signals.short_exits):
+    if (long_ok and at(signals.exits)) or (short_ok and at(signals.short_exits)):
         return "exit"
     return "none"
 
@@ -139,7 +144,7 @@ def run_scan(md: MarketData, req: ScanRequest, store=None, symbols: list[str] | 
                     b = md.get_candles(prof.benchmark, req.timeframe, start, None, log=slog)["close"]
                     ctx["benchmark_close"] = b.reindex(b.index.union(df.index)).ffill().reindex(df.index)
                 sig = strat.run(df, params, ctx)
-                signal = classify_signal(sig, len(df) - 1)
+                signal = classify_signal(sig, len(df) - 1, req.direction)
                 aligned = None
                 if signal == "long_entry" and regime:
                     aligned = regime == "bull"

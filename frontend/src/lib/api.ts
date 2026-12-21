@@ -163,7 +163,7 @@ export const api = {
       body: JSON.stringify({ base, iterations, method, ruin_threshold_pct, seed }),
       timeoutMs: 600_000,
     }),
-  scan: (body: { symbols: string[]; watchlist_id: number | null; strategies: { strategy: string; params: Record<string, unknown>; custom_spec?: unknown }[]; timeframe: string; lookback_bars: number; price_adjustment?: string }, jobId?: string) =>
+  scan: (body: { symbols: string[]; watchlist_id: number | null; strategies: { strategy: string; params: Record<string, unknown>; custom_spec?: unknown }[]; timeframe: string; lookback_bars: number; price_adjustment?: string; direction?: string }, jobId?: string) =>
     notifying(request<ScanResult>(withJob("/api/scanner", jobId), { method: "POST", body: JSON.stringify(body), timeoutMs: 900_000 }), "cache"),
   paper: () => request<PaperJournal>("/api/paper"),
   savePaperTrade: (t: Partial<PaperTradeInput>, id?: number) =>

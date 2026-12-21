@@ -37,6 +37,13 @@ until the next tagged release.
 - Native auto-updater with stable and pre-release channels; editorial redesign, EN/ES localization and accent theming.
 - SQLite WAL with serialized writes, busy timeout and a backup before every schema migration.
 
+### Fixed
+- The Signal Scanner follows the traded direction like the backtester: with long-only trading a bearish cross is reported as *Exit*, not as *Short entry*.
+- Paper Trading view: no duplicated strategy name in the reference line, every column visible at 1440 px, quantities with two decimals and newest trades first.
+
+### Documentation
+- New README screenshots of the Signal Scanner and the Paper Trading journal.
+
 ### Security
 - Webhook URLs, Telegram bot tokens and chat IDs are redacted from every log line and from the diagnostics `.zip`; webhook deliveries never echo them in errors.
 

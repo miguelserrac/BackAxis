@@ -91,6 +91,7 @@ export function ScannerView() {
             timeframe: s.timeframe,
             lookback_bars: s.lookback,
             price_adjustment: st.config.priceAdjustment,
+            direction: st.config.direction,
           },
           id,
         ),

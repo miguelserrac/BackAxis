@@ -53,7 +53,8 @@ def test_scanner_matches_the_strategy_on_the_last_closed_bar(market_data, fake_f
         strat = resolve(r["strategy"])
         df = market_data.store.load_candles(r["symbol"], "1d")
         df = df[df.index <= pd.Timestamp(r["bar_time"], unit="s", tz="UTC")].iloc[-r["bars"]:]
-        assert classify_signal(strat.run(df, r["params"]), len(df) - 1) == r["signal"]
+        assert classify_signal(strat.run(df, r["params"]), len(df) - 1, "long") == r["signal"]
+        assert r["signal"] != "short_entry"  # long-only scans never report short entries
     again = run_scan(market_data, req, now=end)
     assert {r["source"] for r in again["rows"]} == {"cache"}
 
@@ -286,3 +287,16 @@ def test_scanner_reads_static_datasets_up_to_their_last_bar(store):
     last = int(sample.load("DEMO:INDEX").index[-1].timestamp())
     row = next(r for r in res["rows"] if r["symbol"] == "DEMO:INDEX")
     assert row["bar_time"] == last and row["bars"] == 300 and row["source"] == "cache"
+
+
+def test_scanner_signal_follows_the_traded_direction():
+    """A bearish cross is an exit for long-only, a short entry when shorting is allowed."""
+    from types import SimpleNamespace
+
+    sig = SimpleNamespace(entries=[False, False], exits=[False, True], short_entries=[False, True], short_exits=[False, False])
+    assert classify_signal(sig, 1, "long") == "exit"
+    assert classify_signal(sig, 1, "short") == "short_entry"
+    assert classify_signal(sig, 1, "both") == "short_entry"
+    bull = SimpleNamespace(entries=[True], exits=[False], short_entries=[False], short_exits=[True])
+    assert classify_signal(bull, 0, "long") == "long_entry"
+    assert classify_signal(bull, 0, "short") == "exit"
