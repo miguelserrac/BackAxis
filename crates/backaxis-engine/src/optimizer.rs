@@ -25,7 +25,8 @@ use crate::{calendar, tr};
 pub const MAX_COMBINATIONS: usize = 2500;
 /// Smaller grids run on the calling thread.
 const SERIAL_THRESHOLD: usize = 24;
-const CELL_METRICS: [&str; 10] = [
+/// Metrics of a cell; any of them can rank a grid.
+pub const CELL_METRICS: [&str; 10] = [
     "total_return_pct",
     "cagr_pct",
     "sharpe",

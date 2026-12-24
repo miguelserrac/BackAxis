@@ -157,3 +157,14 @@ candles of August 1970 without any error. Rust: same behaviour. Suggested fix: a
 * `/api/user-strategies` has a new field, `python_missing`: what to install, or null.
 * `BACKAXIS_PYTHON` chooses the interpreter. Otherwise the usual commands are tried and the first one
   with pandas and numpy is used.
+
+### MCP
+
+- `crates/backaxis-server/src/mcp/tools.json` holds the schemas that the Python server published. Clients receive them
+  unchanged and the arguments are validated with models built from the same file.
+- The official SDK (`rmcp`) handles the protocol. A small gate in front of it answers what the two SDKs answer
+  differently (status codes, foreign hosts and origins, clients that only accept JSON), as Python did.
+- Checks that the schemas already make impossible to fail (ranking metric, trade filter, page size, number of folds...)
+  are not repeated in the service. Clients never saw those messages.
+- Requests above 4 MiB are refused with the default limit of the SDK. Python had none.
+- The console executable no longer has `--parent-pid`, which belonged to the supervision of the sidecar.

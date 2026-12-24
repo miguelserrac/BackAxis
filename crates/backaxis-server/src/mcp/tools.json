@@ -1,0 +1,1749 @@
+[
+  {
+    "name": "list_strategies",
+    "description": "List built-in, Strategy Builder and Python plugin strategies with their parameters\n(type, default, valid range or options), the risk presets, timeframes and ranking metrics.",
+    "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "name": "list_cached_tickers",
+    "description": "List the series stored in the local SQLite cache: symbol, timeframe, source, bars and date range.",
+    "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "query": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter by symbol substring"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_market_data_summary",
+    "description": "Load a ticker (from cache, downloading only missing candles) and summarize it: date range, bars,\nlast price, change, annualized volatility, max drawdown, detected asset class and a data-integrity summary\n(duplicates, missing values, OHLC inconsistencies, bad ticks, gaps). Never returns raw candles.",
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "symbol": {
+          "description": "Ticker: AAPL, SPY, ^GSPC, EURUSD=X, BTC/USDT, or CSV:<NAME> for imported data",
+          "maxLength": 70,
+          "minLength": 1,
+          "type": "string"
+        },
+        "timeframe": {
+          "default": "1d",
+          "description": "Bar size",
+          "enum": [
+            "15m",
+            "1h",
+            "4h",
+            "1d",
+            "1wk"
+          ],
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        }
+      },
+      "required": [
+        "symbol"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "run_backtest",
+    "description": "Run a real backtest (next-bar execution, costs, risk management) and return full KPIs, in-sample /\nout-of-sample metrics when a split is set, validation warnings and a trade summary. The run is kept in\nmemory (run_id) and, when Live UI sync is on, shown in the open BackAxis window.",
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "symbol": {
+          "description": "Ticker: AAPL, SPY, ^GSPC, EURUSD=X, BTC/USDT, or CSV:<NAME> for imported data",
+          "maxLength": 70,
+          "minLength": 1,
+          "type": "string"
+        },
+        "strategy": {
+          "default": "ma_cross",
+          "description": "Strategy id from list_strategies (built-in, user:<file> or custom:<id>)",
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "timeframe": {
+          "default": "1d",
+          "description": "Bar size",
+          "enum": [
+            "15m",
+            "1h",
+            "4h",
+            "1d",
+            "1wk"
+          ],
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Strategy parameter overrides; unknown keys and out-of-range values are rejected"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "enum": [
+                "conservative",
+                "balanced",
+                "momentum",
+                "crypto_spot",
+                "crypto_perp",
+                "intraday"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Professional risk profile applied before the explicit fields"
+        },
+        "initial_capital": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000000.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Initial capital (default 10000)"
+        },
+        "commission_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Taker commission % per fill"
+        },
+        "slippage_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Slippage % per fill"
+        },
+        "spread_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Full bid/ask spread %"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short",
+                "both"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Trade direction (default long)"
+        },
+        "sizing": {
+          "anyOf": [
+            {
+              "enum": [
+                "percent",
+                "risk",
+                "fixed",
+                "vol_target",
+                "kelly"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Position sizing model"
+        },
+        "position_size_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "% of equity per position (percent sizing)"
+        },
+        "risk_per_trade_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "% of equity risked per trade (risk sizing, needs a stop)"
+        },
+        "stop_loss_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stop_atr": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stop-loss in ATR multiples"
+        },
+        "take_profit_pct": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trailing_stop_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trailing_atr": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Trailing stop in ATR multiples"
+        },
+        "max_leverage": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "oos_ratio": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 0.95,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Out-of-sample fraction at the end of the data (0 disables)"
+        },
+        "benchmark": {
+          "anyOf": [
+            {
+              "maxLength": 70,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Benchmark ticker for beta/correlation"
+        },
+        "advanced": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Other engine settings by name (e.g. order_type, breakeven_trigger_r, trend_filter_ema, daily_loss_limit_pct, max_dd_limit_pct, atr_period); validated by the engine"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reuse the settings of a previous run (from run_backtest)"
+        }
+      },
+      "required": [
+        "symbol"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "compare_strategies",
+    "description": "Compare several strategies / parameter sets on one asset, or one strategy across several assets\n(max 8 runs), and return a table sorted by the chosen metric.",
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 70,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One asset for all strategies"
+        },
+        "strategies": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/StrategyChoice"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Strategies (or parameter sets) to compare"
+        },
+        "symbols": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Several assets for one strategy (or for each strategy)"
+        },
+        "rank_by": {
+          "default": "sharpe",
+          "description": "Ranking metric (higher is better; drawdown is negative)",
+          "enum": [
+            "total_return_pct",
+            "cagr_pct",
+            "sharpe",
+            "sortino",
+            "max_drawdown_pct",
+            "win_rate_pct",
+            "profit_factor",
+            "total_trades",
+            "calmar",
+            "alpha_pct"
+          ],
+          "type": "string"
+        },
+        "timeframe": {
+          "default": "1d",
+          "description": "Bar size",
+          "enum": [
+            "15m",
+            "1h",
+            "4h",
+            "1d",
+            "1wk"
+          ],
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "enum": [
+                "conservative",
+                "balanced",
+                "momentum",
+                "crypto_spot",
+                "crypto_perp",
+                "intraday"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Professional risk profile applied before the explicit fields"
+        },
+        "initial_capital": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000000.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Initial capital (default 10000)"
+        },
+        "commission_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "slippage_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short",
+                "both"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Trade direction (default long)"
+        },
+        "oos_ratio": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 0.95,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Out-of-sample fraction at the end of the data (0 disables)"
+        }
+      },
+      "type": "object",
+      "$defs": {
+        "StrategyChoice": {
+          "properties": {
+            "strategy": {
+              "description": "Strategy id from list_strategies",
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "description": "Parameter overrides",
+              "type": "object"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "strategy"
+          ],
+          "title": "StrategyChoice",
+          "type": "object"
+        }
+      }
+    }
+  },
+  {
+    "name": "optimize_parameters",
+    "description": "Bounded grid search (max 400 combinations) on all CPU cores. Returns the best combinations with\nin-sample and out-of-sample metrics and warnings about few trades, isolated peaks or overfitting.",
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "symbol": {
+          "description": "Ticker: AAPL, SPY, ^GSPC, EURUSD=X, BTC/USDT, or CSV:<NAME> for imported data",
+          "maxLength": 70,
+          "minLength": 1,
+          "type": "string"
+        },
+        "strategy": {
+          "description": "Strategy id from list_strategies (built-in, user:<file> or custom:<id>)",
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "x": {
+          "$ref": "#/$defs/GridAxisInput",
+          "description": "First axis: numeric parameter with start, stop and step"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridAxisInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional second axis"
+        },
+        "metric": {
+          "default": "sharpe",
+          "description": "Ranking metric (higher is better; drawdown is negative)",
+          "enum": [
+            "total_return_pct",
+            "cagr_pct",
+            "sharpe",
+            "sortino",
+            "max_drawdown_pct",
+            "win_rate_pct",
+            "profit_factor",
+            "total_trades",
+            "calmar",
+            "alpha_pct"
+          ],
+          "type": "string"
+        },
+        "top_n": {
+          "default": 10,
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "timeframe": {
+          "default": "1d",
+          "description": "Bar size",
+          "enum": [
+            "15m",
+            "1h",
+            "4h",
+            "1d",
+            "1wk"
+          ],
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Strategy parameter overrides; unknown keys and out-of-range values are rejected"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "enum": [
+                "conservative",
+                "balanced",
+                "momentum",
+                "crypto_spot",
+                "crypto_perp",
+                "intraday"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Professional risk profile applied before the explicit fields"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short",
+                "both"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Trade direction (default long)"
+        },
+        "commission_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "slippage_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "oos_ratio": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 0.95,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0.3,
+          "description": "Out-of-sample fraction (ranking is in-sample; 0 ranks on the full period)"
+        },
+        "advanced": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Other engine settings by name (e.g. order_type, breakeven_trigger_r, trend_filter_ema, daily_loss_limit_pct, max_dd_limit_pct, atr_period); validated by the engine"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reuse the settings of a previous run (from run_backtest)"
+        }
+      },
+      "required": [
+        "symbol",
+        "strategy",
+        "x"
+      ],
+      "type": "object",
+      "$defs": {
+        "GridAxisInput": {
+          "properties": {
+            "key": {
+              "description": "Numeric parameter of the strategy",
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "start": {
+              "type": "number"
+            },
+            "stop": {
+              "type": "number"
+            },
+            "step": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "key",
+            "start",
+            "stop",
+            "step"
+          ],
+          "title": "GridAxisInput",
+          "type": "object"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_trade_log",
+    "description": "Paginated trade log of a recent run (entry/exit, prices, size, P&L, return, R multiple, exit reason).",
+    "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "run_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Run id from run_backtest (default: latest run)"
+        },
+        "filter": {
+          "default": "all",
+          "description": "Trade filter",
+          "enum": [
+            "all",
+            "wins",
+            "losses",
+            "long",
+            "short"
+          ],
+          "type": "string"
+        },
+        "sort": {
+          "default": "entry",
+          "description": "Sort order",
+          "enum": [
+            "entry",
+            "pnl",
+            "return"
+          ],
+          "type": "string"
+        },
+        "page": {
+          "default": 1,
+          "maximum": 100000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "page_size": {
+          "default": 50,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "name": "run_monte_carlo",
+    "description": "Monte Carlo robustness test (max 2000 paths): percentiles of final return and max drawdown,\nprobability of loss and risk of ruin. Pass run_id to reuse a previous backtest's settings.",
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 70,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ticker (not needed with run_id)"
+        },
+        "strategy": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reuse the settings of a previous run (from run_backtest)"
+        },
+        "iterations": {
+          "default": 1000,
+          "maximum": 2000,
+          "minimum": 100,
+          "type": "integer"
+        },
+        "method": {
+          "default": "trades_bootstrap",
+          "description": "Resampling method",
+          "enum": [
+            "trades_bootstrap",
+            "trades_shuffle",
+            "returns_bootstrap"
+          ],
+          "type": "string"
+        },
+        "ruin_threshold_pct": {
+          "default": 30.0,
+          "description": "Drawdown counted as ruin",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "type": "number"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maximum": 2147483648,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 42
+        },
+        "timeframe": {
+          "anyOf": [
+            {
+              "enum": [
+                "15m",
+                "1h",
+                "4h",
+                "1d",
+                "1wk"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Strategy parameter overrides; unknown keys and out-of-range values are rejected"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "enum": [
+                "conservative",
+                "balanced",
+                "momentum",
+                "crypto_spot",
+                "crypto_perp",
+                "intraday"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Professional risk profile applied before the explicit fields"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short",
+                "both"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Trade direction (default long)"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "name": "run_walk_forward",
+    "description": "Walk-forward analysis (max 10 folds, 1200 evaluations): optimize on each training window, test on the\nnext unseen window, and report walk-forward efficiency and the stitched out-of-sample metrics.",
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/GridAxisInput",
+          "description": "Parameter axis optimized in each training window"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 70,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "strategy": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridAxisInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "metric": {
+          "default": "sharpe",
+          "description": "Ranking metric (higher is better; drawdown is negative)",
+          "enum": [
+            "total_return_pct",
+            "cagr_pct",
+            "sharpe",
+            "sortino",
+            "max_drawdown_pct",
+            "win_rate_pct",
+            "profit_factor",
+            "total_trades",
+            "calmar",
+            "alpha_pct"
+          ],
+          "type": "string"
+        },
+        "folds": {
+          "default": 5,
+          "maximum": 10,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "train_ratio": {
+          "default": 0.7,
+          "exclusiveMaximum": 0.95,
+          "exclusiveMinimum": 0.3,
+          "type": "number"
+        },
+        "mode": {
+          "default": "rolling",
+          "description": "Training window type",
+          "enum": [
+            "rolling",
+            "anchored"
+          ],
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reuse the settings of a previous run (from run_backtest)"
+        },
+        "timeframe": {
+          "anyOf": [
+            {
+              "enum": [
+                "15m",
+                "1h",
+                "4h",
+                "1d",
+                "1wk"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Strategy parameter overrides; unknown keys and out-of-range values are rejected"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "enum": [
+                "conservative",
+                "balanced",
+                "momentum",
+                "crypto_spot",
+                "crypto_perp",
+                "intraday"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Professional risk profile applied before the explicit fields"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short",
+                "both"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Trade direction (default long)"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "type": "object",
+      "$defs": {
+        "GridAxisInput": {
+          "properties": {
+            "key": {
+              "description": "Numeric parameter of the strategy",
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "start": {
+              "type": "number"
+            },
+            "stop": {
+              "type": "number"
+            },
+            "step": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "key",
+            "start",
+            "stop",
+            "step"
+          ],
+          "title": "GridAxisInput",
+          "type": "object"
+        }
+      }
+    }
+  },
+  {
+    "name": "run_signal_scanner",
+    "description": "Current signal (long entry, short entry, exit or none) of each strategy on the last closed bar of\neach asset, with the EMA(200) trend regime and whether the data came from the cache or the network.",
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "symbols": {
+          "description": "Assets to scan (max 15)",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 15,
+          "minItems": 1,
+          "type": "array"
+        },
+        "strategies": {
+          "description": "Strategies to evaluate (max 3)",
+          "items": {
+            "$ref": "#/$defs/StrategyChoice"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "type": "array"
+        },
+        "timeframe": {
+          "default": "1d",
+          "description": "Bar size",
+          "enum": [
+            "15m",
+            "1h",
+            "4h",
+            "1d",
+            "1wk"
+          ],
+          "type": "string"
+        },
+        "only_active": {
+          "default": false,
+          "description": "Return only rows with an entry or exit signal",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "symbols",
+        "strategies"
+      ],
+      "type": "object",
+      "$defs": {
+        "StrategyChoice": {
+          "properties": {
+            "strategy": {
+              "description": "Strategy id from list_strategies",
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "description": "Parameter overrides",
+              "type": "object"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "strategy"
+          ],
+          "title": "StrategyChoice",
+          "type": "object"
+        }
+      }
+    }
+  },
+  {
+    "name": "run_portfolio_backtest",
+    "description": "Multi-asset portfolio backtest (max 10 assets) with weighting and rebalancing rules: metrics,\nper-asset risk/return contribution and correlation matrix.",
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "properties": {
+        "symbols": {
+          "description": "Assets in the basket",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "weights": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manual weights, one per symbol (any scale)"
+        },
+        "weighting": {
+          "anyOf": [
+            {
+              "enum": [
+                "manual",
+                "equal",
+                "inverse_vol"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rebalance": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "monthly",
+                "quarterly",
+                "annual",
+                "threshold"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "threshold_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 50,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "timeframe": {
+          "anyOf": [
+            {
+              "enum": [
+                "1h",
+                "4h",
+                "1d",
+                "1wk"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date YYYY-MM-DD (start defaults to 5 years ago, end to today)"
+        },
+        "initial_capital": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000000.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Initial capital (default 10000)"
+        },
+        "commission_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "slippage_pct": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "benchmark": {
+          "anyOf": [
+            {
+              "maxLength": 70,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "symbols"
+      ],
+      "type": "object"
+    }
+  }
+]

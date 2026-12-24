@@ -172,6 +172,8 @@ pub fn replay(name: &str, adapt: impl Fn(&str, &mut Value, &mut Value)) {
             let value = at(&ours["json"], path.as_str().unwrap()).as_str().unwrap_or("<missing>").to_string();
             names.0.push((name.clone(), value));
         }
+        // Ours says `{data}` too, so only the values taken from answers are filled in.
+        expected = serde_json::from_str(&Names(names.0[1..].to_vec()).fill(&expected.to_string())).unwrap();
         ours["headers"].as_object_mut().unwrap().retain(|k, _| RECORDED_HEADERS.contains(&k.as_str()));
         let path = step["path"].as_str().unwrap();
         adapt(path, &mut expected, &mut ours);

@@ -82,29 +82,29 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
         post("/api/backtest", run_backtest).body::<BacktestRequest>(),
         get("/api/runs/{ref}", get_run).at(required("ref", string())),
         post("/api/compare", |app, i| {
-            Ok(Reply::Json(backtest::run_compare(&app.services, &i.body::<CompareRequest>()?)))
+            Ok(Reply::Json(backtest::run_compare(&*app.services, &i.body::<CompareRequest>()?)))
         })
         .body::<CompareRequest>(),
         post("/api/optimize", |app, i| {
             let req = i.body()?;
-            job(app, i, "optimize", || optimizer::run_optimization(&app.services, &req, None))
+            job(app, i, "optimize", || optimizer::run_optimization(&*app.services, &req, None))
         })
         .query(job_id())
         .body::<OptimizeRequest>(),
         post("/api/walkforward", |app, i| {
             let req = i.body()?;
-            job(app, i, "walkforward", || walkforward::walk_forward(&app.services, &req, None))
+            job(app, i, "walkforward", || walkforward::walk_forward(&*app.services, &req, None))
         })
         .query(job_id())
         .body::<WalkForwardRequest>(),
         post("/api/montecarlo", |app, i| {
             let req = i.body()?;
-            job(app, i, "montecarlo", || montecarlo::monte_carlo(&app.services, &req))
+            job(app, i, "montecarlo", || montecarlo::monte_carlo(&*app.services, &req))
         })
         .query(job_id())
         .body::<MonteCarloRequest>(),
         post("/api/portfolio", |app, i| {
-            Ok(Reply::Json(portfolio::run_portfolio(&app.services, &i.body::<PortfolioRequest>()?)?))
+            Ok(Reply::Json(portfolio::run_portfolio(&*app.services, &i.body::<PortfolioRequest>()?)?))
         })
         .body::<PortfolioRequest>(),
         post("/api/indicators", indicators).body::<IndicatorsRequest>(),
@@ -334,7 +334,7 @@ impl App {
             "live_sync": cfg.live_sync,
             "sync_target": cfg.sync_target,
             "ui_listeners": self.events.listeners(),
-            "activity": self.activity.to_json(),
+            "activity": self.mcp.activity.to_json(),
             "stdio": {"command": self.options.stdio.program.to_string_lossy(), "args": args, "env": {}},
             "settings_path": self.mcp_settings.path().to_string_lossy(),
         })
@@ -344,7 +344,7 @@ impl App {
 // ------------------------------------------------------------------ runs
 
 fn run_backtest(app: &App, i: &Input) -> Answer {
-    let result = backtest::run_backtest(&app.services, &i.body::<BacktestRequest>()?)?;
+    let result = backtest::run_backtest(&*app.services, &i.body::<BacktestRequest>()?)?;
     Ok(Reply::Shared(app.runs.add(result).1))
 }
 
@@ -383,7 +383,7 @@ fn scan(app: &App, i: &Input) -> Answer {
         }
     }
     let now = chrono::Utc::now().timestamp();
-    job(app, i, "scanner", || scanner::run_scan(&app.services, &req, Some(&symbols), now))
+    job(app, i, "scanner", || scanner::run_scan(&*app.services, &req, Some(&symbols), now))
 }
 
 fn get_job(app: &App, i: &Input) -> Answer {

@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use axum::body::{Body, Bytes};
+use axum::extract::connect_info::IntoMakeServiceWithConnectInfo;
 use axum::extract::{Path, Request as HttpRequest, State};
 use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
@@ -33,8 +34,9 @@ use tokio::net::TcpListener;
 use crate::config::CACHE_DB_NAME;
 use crate::data::market::MarketData;
 use crate::events::EventHub;
+use crate::mcp::service::{Limits, Live, McpService};
 use crate::mcp::settings::{McpSettingsStore, SETTINGS_FILE};
-use crate::mcp::Activity;
+use crate::mcp::Gate;
 use crate::runs::RunStore;
 use crate::services::Services;
 use crate::store::Store;
@@ -58,12 +60,12 @@ pub struct Options {
 
 /// State shared by every request.
 pub struct App {
-    pub services: Services,
+    pub services: Arc<Services>,
     pub jobs: JobManager,
-    pub events: EventHub,
-    pub runs: RunStore,
-    pub mcp_settings: McpSettingsStore,
-    pub activity: Activity,
+    pub events: Arc<EventHub>,
+    pub runs: Arc<RunStore>,
+    pub mcp_settings: Arc<McpSettingsStore>,
+    pub mcp: Arc<McpService>,
     options: Options,
     started: Instant,
     /// Answers of the online symbol search by text.
@@ -78,19 +80,23 @@ impl App {
     }
 
     pub fn new(market: MarketData, options: Options) -> Arc<App> {
-        let services = Services::new(market);
+        let services = Arc::new(Services::new(market));
         match services.store().get_settings() {
             Ok(settings) => webhooks::register_secrets(&settings),
             Err(e) => log::warn!("Could not read the webhook settings: {e}"),
         }
         let settings_path = services.store().path().with_file_name(SETTINGS_FILE);
+        let mcp_settings = Arc::new(McpSettingsStore::open(settings_path));
+        let (events, runs) = (Arc::<EventHub>::default(), Arc::<RunStore>::default());
+        let live = Live { events: events.clone(), settings: mcp_settings.clone() };
+        let mcp = McpService::new(services.clone(), runs.clone(), Some(live), Limits::default());
         Arc::new(App {
             services,
             jobs: JobManager::default(),
-            events: EventHub::default(),
-            runs: RunStore::default(),
-            mcp_settings: McpSettingsStore::open(settings_path),
-            activity: Activity::default(),
+            events,
+            runs,
+            mcp_settings,
+            mcp: Arc::new(mcp),
             options,
             started: Instant::now(),
             searches: Mutex::default(),
@@ -105,7 +111,9 @@ impl App {
                 None => paths.push((e.path, vec![e])),
             }
         }
+        let gate = Arc::new(Gate::new(self.mcp.clone(), self.mcp_settings.clone()));
         let mut router = Router::new()
+            .route("/mcp", any(move |request| async move { gate.handle(request).await }))
             // Answered without a worker thread: they tell whether the engine is alive.
             .route("/api/ping", get(async || json_response(StatusCode::OK, &json!({"ok": true}))))
             .route("/api/events", get(events));
@@ -125,7 +133,10 @@ impl App {
 
     /// Serves the API until the task is dropped.
     pub async fn serve(self: Arc<Self>, listener: TcpListener) -> std::io::Result<()> {
-        axum::serve(listener, self.router()).await
+        // The MCP endpoint checks the address of its clients.
+        let service: IntoMakeServiceWithConnectInfo<Router, SocketAddr> =
+            self.router().into_make_service_with_connect_info();
+        axum::serve(listener, service).await
     }
 }
 
@@ -376,7 +387,7 @@ async fn events(State(app): State<Arc<App>>) -> Response {
 
 // -------------------------------------------------------------- answers
 
-fn respond(status: StatusCode, headers: &[(&str, &str)], body: impl Into<Body>) -> Response {
+pub(crate) fn respond(status: StatusCode, headers: &[(&str, &str)], body: impl Into<Body>) -> Response {
     let builder = headers.iter().fold(Response::builder().status(status), |b, (k, v)| b.header(*k, *v));
     // Fails only with an invalid header, and ours are fixed texts.
     builder.body(body.into()).unwrap_or_default()
