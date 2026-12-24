@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = ["crates/backaxis-engine"]
+
+[workspace.package]
+version = "0.8.0"
+edition = "2021"
+rust-version = "1.82"
+license = "MIT"
+repository = "https://github.com/miguelserrac/BackAxis"
+
+[workspace.dependencies]
+log = "0.4"
+backaxis-engine = { path = "crates/backaxis-engine" }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = { version = "0.10", features = ["serde"] }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
+
+[profile.dev]
+opt-level = 1

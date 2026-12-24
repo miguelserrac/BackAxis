@@ -70,6 +70,14 @@ scanner evaluates the strategy exactly as the backtester. Rust: same behaviour.
 `Store.import_backup` ignores the exported `created_at`, so restored snapshots are dated at the
 moment of the restore. Reproduced. Rust: same behaviour.
 
+### D8. Walk-forward never works with Dual momentum
+
+`validation.py` slices the candles of each fold but keeps the benchmark series of the whole period.
+Dual momentum compares both, pandas refuses to compare series of different length ("Can only
+compare identically-labeled Series objects") and every combination is marked invalid. The analysis
+always ends in "Walk-forward produced no out-of-sample segments". Reproduced; the grid search of the
+same strategy works. Rust: same error. Suggested fix: slice the benchmark together with the candles.
+
 ## Documentation that disagrees with the code
 
 * The README lists 10 MCP tools; the code has 11 (`run_signal_scanner` is missing from the table).
@@ -81,3 +89,10 @@ moment of the restore. Reproduced. Rust: same behaviour.
 * The reference fixtures are described in `tests/reference/README.md`.
 * `portfolio` loads its assets in parallel, so the order of its log lines varies between runs in
   Python; the fixtures store them sorted.
+* Validation errors of the Strategy Builder keep the message and the path of the field, without the
+  trailer that pydantic adds (`[type=..., input_value=..., input_type=...]` and a link to its site).
+* JSON has no NaN. Where a Python result holds one (a breakdown over a trade with a missing price,
+  the correlation of a constant series) its API failed with an internal error; Rust answers `null`.
+* A parallel grid search reports `N threads` as its mode instead of `N processes`.
+* The demo series are the same bundled CSV files. The script that generated them once with numpy
+  (`sample.generate`) is not ported: the application never runs it.

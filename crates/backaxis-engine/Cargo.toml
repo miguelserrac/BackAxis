@@ -1,0 +1,21 @@
+[package]
+name = "backaxis-engine"
+description = "BackAxis quantitative engine: indicators, strategies, execution, metrics and validation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono.workspace = true
+chrono-tz.workspace = true
+log.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+flate2 = "1"
+regex = "1"

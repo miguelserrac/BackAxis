@@ -32,3 +32,4 @@ Thumbs.db
 # Generated engine bundle (keep the placeholder)
 src-tauri/engine/*
 !src-tauri/engine/README.md
+/target/
