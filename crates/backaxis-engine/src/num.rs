@@ -98,6 +98,32 @@ pub fn median(values: &[f64]) -> f64 {
     }
 }
 
+/// `x * y` and its rounding error (Dekker's product).
+fn two_product(x: f64, y: f64) -> (f64, f64) {
+    let split = |v: f64| {
+        let c = 134_217_729.0 * v; // 2^27 + 1
+        let high = c - (c - v);
+        (high, v - high)
+    };
+    let (p, (xh, xl), (yh, yl)) = (x * y, split(x), split(y));
+    (p, ((xh * yh - p) + xh * yl + xl * yh) + xl * yl)
+}
+
+/// `x³` with one rounding, like the `pow` of numpy. The `powf` of the standard library depends on
+/// the operating system in the last digit, which is all that is left of a symmetrical sum.
+pub fn pow3(x: f64) -> f64 {
+    let (square, error) = two_product(x, x);
+    let (cube, rest) = two_product(square, x);
+    cube + (rest + error * x)
+}
+
+/// `x⁴` with one rounding. See [`pow3`].
+pub fn pow4(x: f64) -> f64 {
+    let (square, error) = two_product(x, x);
+    let (fourth, rest) = two_product(square, square);
+    fourth + (rest + 2.0 * error * square)
+}
+
 /// `np.round`: scale, round half to even, unscale.
 pub fn np_round(x: f64, digits: i32) -> f64 {
     if !x.is_finite() {

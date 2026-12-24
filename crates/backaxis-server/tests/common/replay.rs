@@ -1,5 +1,5 @@
 //! A running server, and the replay of the sessions recorded with the Python application
-//! (`tests/reference/record_api.py`).
+//!.
 #![allow(dead_code)]
 
 use std::io::Read;
@@ -92,6 +92,18 @@ impl Names {
     }
 }
 
+/// Replaces the data directory of the test and writes the paths inside it as on Linux.
+fn portable_paths(json: &str, root: &str) -> String {
+    let escaped = json!(root).to_string();
+    let mut parts = json.split(escaped.trim_matches('"'));
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let end = part.find('"').unwrap_or(part.len());
+        out += &format!("{{data}}{}{}", part[..end].replace(r"\\", "/"), &part[end..]);
+    }
+    out
+}
+
 fn text_of(response: Response) -> Vec<u8> {
     let packed = response.headers().get("content-encoding").is_some_and(|v| v == "gzip");
     let body = response.bytes().unwrap();
@@ -159,7 +171,7 @@ pub fn replay(name: &str, adapt: impl Fn(&str, &mut Value, &mut Value)) {
                 let value = match kind {
                     "files" => zip_names(content.clone()),
                     "json" => {
-                        let text = String::from_utf8_lossy(&content).replace(&root, "{data}");
+                        let text = portable_paths(&String::from_utf8_lossy(&content), &root);
                         serde_json::from_str(&text).unwrap_or_else(|_| json!({"not JSON": text}))
                     }
                     _ => json!(String::from_utf8_lossy(&content)),

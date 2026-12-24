@@ -1,6 +1,8 @@
 # Migration notes: Python engine to Rust
 
-Reference: commit `8e0c2d5`, Python 3.13.18 with the versions in `backend/requirements.lock`.
+Reference: commit `8e0c2d5` (0.7.1), Python 3.13.18. Commit `778ec30` is the last one with the Python
+engine (`backend/`), its pinned dependencies and the scripts that recorded the fixtures
+(`tests/reference/`); the paths of this file refer to it.
 The Python code is the specification. This file lists what the migration found in it: every item
 was reproduced by running the Python engine. **None of them is fixed silently**: unless noted
 otherwise the Rust engine reproduces the Python behaviour, and each one waits for a decision.
@@ -104,6 +106,14 @@ Rust: same behaviour. Suggested fix: ignore empty trailing cells.
 A numeric date column is always a number of seconds or milliseconds, so compact dates become
 candles of August 1970 without any error. Rust: same behaviour. Suggested fix: accept `YYYYMMDD`.
 
+### D13. Two downloads of the same adjusted series have different hashes
+
+Yahoo answers each request with slightly different adjusted closes (relative noise of about 3e-7).
+Three downloads of `SPY` with total return by the Python engine gave three `data_hash` values, and so
+did three by the Rust engine; with price return the six were identical. A snapshot is therefore marked
+as "data updated" after its candles are downloaded again, although nothing changed. Rust: same
+behaviour. Suggested fix: hash the prices without adjustment, which would change every stored hash.
+
 ## Documentation that disagrees with the code
 
 * The README lists 10 MCP tools; the code has 11 (`run_signal_scanner` is missing from the table).
@@ -168,6 +178,13 @@ candles of August 1970 without any error. Rust: same behaviour. Suggested fix: a
   are not repeated in the service. Clients never saw those messages.
 - Requests above 4 MiB are refused with the default limit of the SDK. Python had none.
 - The console executable no longer has `--parent-pid`, which belonged to the supervision of the sidecar.
+
+### Numbers on every system
+
+* The tests also pass when they are compiled for Windows and run under Wine, except those of the
+  plugins, which need a Python for Windows.
+* Skewness and kurtosis compute their powers with one rounding (`num::pow3`, `num::pow4`). The `powf` of
+  each system differs in the last digit, which is all that is left when the sum should be zero.
 
 ### Desktop application
 

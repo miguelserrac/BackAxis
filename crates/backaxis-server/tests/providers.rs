@@ -1,4 +1,4 @@
-//! Providers against recorded responses (`tests/reference/record_providers.py`): the same requests
+//! Providers against recorded responses (`tests/fixtures/providers`): the same requests
 //! must be made and the same candles obtained from the answers as yfinance and ccxt did.
 
 mod common;

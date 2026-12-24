@@ -67,6 +67,16 @@ fn drop_logs(v: &mut Value) {
     }
 }
 
+/// The runs of a comparison load in parallel, and the first one to ask for a symbol is the one that
+/// logs its download. Their lines are compared together.
+fn pool_logs(answer: &mut Value) {
+    let Some(runs) = answer.pointer_mut("/ok/runs").and_then(Value::as_array_mut) else { return };
+    let mut lines: Vec<Value> =
+        runs.iter_mut().filter_map(|r| r.get_mut("log")?.as_array_mut()).flat_map(std::mem::take).collect();
+    lines.sort_by_key(Value::to_string);
+    answer["ok"]["log"] = lines.into();
+}
+
 fn run_one(part: &str, host: &dyn Host, row: &Value) -> Result<Value> {
     let req = &row["request"];
     match part {
@@ -116,6 +126,10 @@ pub fn check(part: &str, new_host: impl Fn() -> Box<dyn Host>, logs: bool) {
                 let text = |x: &Value| [&x["msg"], &x["level"]].map(|v| v.as_str().unwrap().to_string());
                 o["log"].as_array_mut().unwrap().sort_by_key(text);
             }
+        }
+        if part == "compare" {
+            pool_logs(&mut ours);
+            pool_logs(&mut expected);
         }
         if !logs {
             drop_logs(&mut ours);

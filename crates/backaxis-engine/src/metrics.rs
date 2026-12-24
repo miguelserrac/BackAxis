@@ -3,7 +3,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::engine::Trade;
-use crate::num::{json_num, mean, opt_num, percentile_sorted, py_sum, std, sum, var};
+use crate::num::{json_num, mean, opt_num, percentile_sorted, pow3, pow4, py_sum, std, sum, var};
 use crate::window::pct_change;
 
 const SECONDS_PER_YEAR: f64 = 365.25 * 24.0 * 3600.0;
@@ -228,13 +228,13 @@ pub fn compute(input: &Input<'_>) -> Metrics {
         let p5 = percentile_sorted(&sorted, 5.0);
         let tail: Vec<f64> = r.iter().copied().filter(|x| *x <= p5).collect();
         let (mu, sd) = (mean(&r), std(&r, 0));
-        let moment = |k: f64| mean(&r.iter().map(|x| (x - mu).powf(k)).collect::<Vec<_>>()) / sd.powf(k);
+        let moment = |pow: fn(f64) -> f64| mean(&r.iter().map(|x| pow(x - mu)).collect::<Vec<_>>()) / pow(sd);
         tail_stats = [
             json_num(p5 * 100.0),
             json_num(percentile_sorted(&sorted, 1.0) * 100.0),
             avg(&tail, 100.0),
-            if sd > 0.0 { json_num(moment(3.0)) } else { Value::Null },
-            if sd > 0.0 { json_num(moment(4.0) - 3.0) } else { Value::Null },
+            if sd > 0.0 { json_num(moment(pow3)) } else { Value::Null },
+            if sd > 0.0 { json_num(moment(pow4) - 3.0) } else { Value::Null },
         ];
     }
     for (k, v) in ["var_95_pct", "var_99_pct", "cvar_95_pct", "skewness", "kurtosis"].into_iter().zip(tail_stats) {

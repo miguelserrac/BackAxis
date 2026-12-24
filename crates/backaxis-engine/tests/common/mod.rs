@@ -1,5 +1,5 @@
 //! Fixture loading and comparison. The fixtures hold the outputs of the Python engine that this
-//! crate replaces (see `tests/reference/README.md`).
+//! crate replaces (see `tests/fixtures/README.md`).
 #![allow(dead_code)]
 
 use std::collections::HashMap;

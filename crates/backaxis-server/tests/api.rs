@@ -117,6 +117,10 @@ fn recorded_session() {
                     for key in ["os", "python", "packages", "sqlite"] {
                         json.as_object_mut().unwrap().remove(key);
                     }
+                    // The temporary directory of Windows contains the user name, which is hidden.
+                    if cfg!(windows) {
+                        json["log_dir"] = Value::Null;
+                    }
                 }
                 "/api/user-strategies" | "/api/user-strategies/reload" => {
                     json.as_object_mut().unwrap().remove("python_missing");
