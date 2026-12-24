@@ -1,0 +1,83 @@
+# Migration notes: Python engine to Rust
+
+Reference: commit `8e0c2d5`, Python 3.13.18 with the versions in `backend/requirements.lock`.
+The Python code is the specification. This file lists what the migration found in it: every item
+was reproduced by running the Python engine. **None of them is fixed silently**: unless noted
+otherwise the Rust engine reproduces the Python behaviour, and each one waits for a decision.
+
+## Defects found in the Python engine
+
+### D1. ATR slippage reads the range of the execution bar
+
+`engine/events.py`, `fill_price`: with `slippage_mode="atr"` the slippage of a fill at the open of
+bar `i` uses `atr[i]`, which includes the high, low and close of bar `i`. The module documentation
+says that indicator inputs are read at the signal bar.
+
+Reproduced: raising only the *high* of the execution bar by 10 % moves the fill at that bar's open
+from 97.359 to 97.430. It affects costs, not signals.
+Rust: same behaviour. Suggested fix: read `atr` at the previous bar.
+
+### D2. The two Python engines report different MAE / MFE
+
+`engine/fast.py` and `engine/events.py` agree on trades, bars, prices, fees and P&L, but not on the
+excursions. Over 1,940 trades simulated by both:
+
+| Exit | Field | `fast.py` | `events.py` |
+| --- | --- | --- | --- |
+| Signal | MAE and MFE | includes the high/low of the exit bar, although the trade left at its open | excludes the exit bar |
+| Stop-Loss | MFE | capped at the entry price (always 0) | keeps the best price reached |
+| Take-Profit | MAE | capped at the entry price (always 0) | keeps the worst price reached |
+| Take-Profit | MFE | capped at the target | the high of the exit bar, above the target |
+
+Rust: both engines are ported, because one alone cannot reproduce both sets of numbers.
+Suggested fix: one definition for both.
+
+### D3. A missing open breaks the vectorized engine
+
+If the open of an execution bar is NaN, `fast.py` buys at NaN: every later trade has a NaN P&L and
+the equity curve stays flat at its last valid value. `events.py` skips that entry and goes on.
+Reproduced with three trades and a NaN open on the first: `fast` reports 3 trades with NaN P&L and
+a final equity of 10,000.00; `events`, 2 trades and 10,288.20. The data providers and the CSV
+importer drop incomplete rows, so users should not meet it. Rust: same behaviour.
+
+### D4. Position size above 100 % depends on the engine
+
+`fast.py` clips `position_size` to 100 %; `events.py` applies `max_leverage` only. They agree with
+the default leverage of 1; with `max_leverage=2` the event engine is the one that runs, so users
+see no difference. Listed for completeness.
+
+### D5. Stale last candle in price-return series
+
+`data/service.py`, `get_candles`: the download of the missing tail starts at the last stored candle,
+because it may have been saved while still forming. The lookup uses `last_ts(symbol, …)` instead of
+the cache key, so for `price_return` series (`AAPL#PR`) it finds nothing (or the total-return
+series) and starts at the end of the covered range. The candle that was forming is never refreshed.
+
+Reproduced: a candle saved with a provisional close of 1.0 keeps it forever in `price_return`, and
+is corrected (88.166) in `total_return`. Daily Yahoo requests are rounded to whole days, which hides
+the defect; weekly and intraday price-return series are affected. Rust: same behaviour.
+Suggested fix: use the cache key. It is one word and changes no other result.
+
+### D6. The scanner ignores the strategy's benchmark
+
+`scanner.py` gives strategies that need a benchmark (Dual momentum) the default benchmark of the
+asset, not the `benchmark` parameter that the backtester uses, and without the price adjustment.
+Reproduced: scanning AAPL with `benchmark=QQQ` downloads SPY. The documentation says that the
+scanner evaluates the strategy exactly as the backtester. Rust: same behaviour.
+
+### D7. Restoring a backup changes the date of the snapshots
+
+`Store.import_backup` ignores the exported `created_at`, so restored snapshots are dated at the
+moment of the restore. Reproduced. Rust: same behaviour.
+
+## Documentation that disagrees with the code
+
+* The README lists 10 MCP tools; the code has 11 (`run_signal_scanner` is missing from the table).
+
+## Decisions of the migration
+
+* Dependencies are pinned exactly in `backend/requirements*.txt`, with every transitive package in
+  `backend/requirements.lock`. numpy 2.5.5 needs Python 3.12 or later, so CI runs on 3.13 only.
+* The reference fixtures are described in `tests/reference/README.md`.
+* `portfolio` loads its assets in parallel, so the order of its log lines varies between runs in
+  Python; the fixtures store them sorted.
