@@ -12,7 +12,7 @@ use crate::timeframe;
 use crate::window;
 
 /// Extreme-move threshold, in robust standard deviations of the recent returns.
-const EXTREME_SIGMA: f64 = 12.0;
+pub const EXTREME_SIGMA: f64 = 12.0;
 /// Bars of history used to measure the recent volatility.
 const EXTREME_WINDOW: usize = 50;
 const SAMPLES: usize = 5;

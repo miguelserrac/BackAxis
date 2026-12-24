@@ -85,6 +85,10 @@ impl MarketData {
         }
     }
 
+    pub fn with_search(self, search: Search) -> Self {
+        MarketData { search, ..self }
+    }
+
     pub fn store(&self) -> &Arc<Store> {
         &self.store
     }
@@ -113,9 +117,8 @@ impl MarketData {
         match when {
             When::Default => Ok(default),
             When::At(ts) => Ok(ts * SECOND),
-            When::Date(text) => calendar::parse_iso_micros(text).ok_or_else(|| {
-                Error::value(format!("Unknown datetime string format, unable to parse: {text}, at position 0"))
-            }),
+            When::Date(text) => calendar::parse_iso_micros(text)
+                .ok_or_else(|| Error::value(format!("Unknown datetime string format, unable to parse: {text}"))),
         }
     }
 

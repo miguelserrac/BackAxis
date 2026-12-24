@@ -4,7 +4,7 @@ use std::error::Error as _;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use reqwest::blocking::Client;
+use reqwest::blocking::{Client, ClientBuilder};
 use reqwest::Url;
 
 use super::retry::Failure;
@@ -27,6 +27,15 @@ pub trait Http: Send + Sync {
     fn get(&self, url: &str, query: &Query, timeout: Duration) -> Result<Response, Failure>;
 }
 
+/// Client builder with the TLS provider in place.
+pub(crate) fn builder() -> ClientBuilder {
+    // Ring is what the updater of the desktop shell uses too, and it builds without a C toolchain
+    // on Windows. An error means that another part of the process installed a provider already.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    Client::builder()
+}
+
 /// The real network. The client is created on first use, outside any async runtime.
 #[derive(Default)]
 pub struct Net(OnceLock<Client>);
@@ -36,23 +45,13 @@ impl Net {
         if let Some(c) = self.0.get() {
             return Ok(c);
         }
-        // Ring is what the updater of the desktop shell uses too, and it builds without a C toolchain
-        // on Windows. An error means that another part of the process installed a provider already.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = Client::builder().user_agent(USER_AGENT).cookie_store(true).build().map_err(failure)?;
+        let client = builder().user_agent(USER_AGENT).cookie_store(true).build().map_err(failure)?;
         Ok(self.0.get_or_init(|| client))
     }
 }
 
-/// Error with its causes, without the address of the request.
-fn failure(e: reqwest::Error) -> Failure {
-    let (class, unreachable) = match (e.is_timeout(), e.is_connect()) {
-        (_, true) => ("ConnectionError", true),
-        (true, false) => ("Timeout", false),
-        _ => ("ConnectionError", false),
-    };
-    let e = e.without_url();
+/// Message of an error and its causes.
+pub(crate) fn chain(e: reqwest::Error) -> String {
     let mut msg = e.to_string();
     let mut cause = e.source();
     while let Some(c) = cause {
@@ -62,7 +61,17 @@ fn failure(e: reqwest::Error) -> Failure {
         }
         cause = c.source();
     }
-    Failure { class, msg, unreachable }
+    msg
+}
+
+/// Error without the address of the request.
+fn failure(e: reqwest::Error) -> Failure {
+    let (class, unreachable) = match (e.is_timeout(), e.is_connect()) {
+        (_, true) => ("ConnectionError", true),
+        (true, false) => ("Timeout", false),
+        _ => ("ConnectionError", false),
+    };
+    Failure { class, msg: chain(e.without_url()), unreachable }
 }
 
 impl Http for Net {

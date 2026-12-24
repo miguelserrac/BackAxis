@@ -117,7 +117,19 @@ impl Param {
     fn resolve(&self, raw: Option<&Value>) -> Result<Value> {
         let v = raw.unwrap_or(&self.default);
         let limit = |b: &Value| b.as_f64();
-        Ok(match self.kind.as_str() {
+        // A plugin may declare another type: a number is still a number.
+        let kind = match (self.kind.as_str(), v) {
+            (k @ ("int" | "float" | "choice"), _) => k,
+            (_, Value::Number(n)) => {
+                if n.is_f64() {
+                    "float"
+                } else {
+                    "int"
+                }
+            }
+            (k, _) => k,
+        };
+        Ok(match kind {
             "int" => {
                 let mut v = as_param_int(v)?;
                 if let Some(lo) = limit(&self.min) {

@@ -132,3 +132,28 @@ candles of August 1970 without any error. Rust: same behaviour. Suggested fix: a
   OKX.
 * An unknown pair is detected from the answer of the exchange instead of downloading its whole
   market list first. The message to the user is the same.
+
+### HTTP API
+
+* `tests/reference/record_api.py` records 171 requests answered by the Python application; the test
+  `recorded_session` repeats them against the Rust server over a real connection and compares status,
+  headers and body.
+* The generated documentation (`/docs`, `/openapi.json`) is gone: it was a by-product of FastAPI and
+  nothing used it.
+* `python` in `/api/health` is always null. In the diagnostics, `python` describes the interpreter
+  that runs the plugins (null without plugins) and `packages` no longer exists.
+* The detail of a JSON syntax error is worded like Python's where there is an equivalent; the
+  position can differ by a few characters.
+* A webhook that cannot reach its server reports "network error" instead of the text of the Python
+  exception.
+
+### Python plugins
+
+* They run in a helper process with the Python installed by the user. The helper only computes
+  signals; candles and parameters travel through its standard input. Nothing it prints can break the
+  protocol: it goes to the log.
+* Each answer has a limit of 120 seconds. Cancelling a job kills the helper at once, and a helper
+  without work ends after a minute.
+* `/api/user-strategies` has a new field, `python_missing`: what to install, or null.
+* `BACKAXIS_PYTHON` chooses the interpreter. Otherwise the usual commands are tried and the first one
+  with pandas and numpy is used.

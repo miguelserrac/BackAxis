@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 use crate::common::{fixture, rows, Diff};
 
 /// Hides wall-clock values, exactly as the reference exporter does.
-struct Stable(Vec<(Regex, &'static str)>);
+pub struct Stable(Vec<(Regex, &'static str)>);
 
 impl Stable {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let rx = |p: &str| Regex::new(p).unwrap();
         Stable(vec![
             (rx(r"(data|datos) [\d.,]+ ms · (engine|motor) [\d.,]+ ms"), "$1 <T> ms · $2 <T> ms"),
@@ -28,7 +28,7 @@ impl Stable {
         self.0.iter().fold(msg.to_string(), |m, (rx, to)| rx.replace_all(&m, *to).into_owned())
     }
 
-    fn apply(&self, v: Value) -> Value {
+    pub fn apply(&self, v: Value) -> Value {
         match v {
             Value::Object(m) => {
                 let volatile = ["elapsed_ms", "timing_ms", "scanned_at", "run_ref", "run_id", "uptime_s", "elapsed_s"];

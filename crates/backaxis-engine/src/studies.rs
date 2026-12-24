@@ -1,5 +1,6 @@
 //! Chart studies (overlays and oscillator panes) computed on the fly from cached candles.
 
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::builder::{period, Smoothing};
@@ -10,7 +11,9 @@ use crate::num::{fmt_g, json_num, py_float, py_round, py_str};
 
 type Params = Map<String, Value>;
 
+#[derive(Debug, Clone, Deserialize)]
 pub struct Item {
+    #[serde(rename = "type")]
     pub kind: String,
     pub params: Params,
 }
