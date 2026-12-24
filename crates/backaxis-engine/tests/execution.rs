@@ -188,7 +188,7 @@ fn test_signal_at_close_fills_next_open_with_costs() {
         assert_eq!((t.signal_index, t.entry_index, t.exit_index), (0, 1, 3));
         approx!(t.entry_price, 102.204); // 102 × 1.002
         approx!(t.shares, 97.74578284617033); // 10 000 / (102.204 × 1.001)
-        approx!(t.entry_fee, 9.990009990009990);
+        approx!(t.entry_fee, 9.99000999000999);
         approx!(t.exit_price, 105.788); // 106 × 0.998
         approx!(t.exit_fee, 10.340330875730666);
         approx!(t.pnl, 329.99054485493434); // 10 340.33… × 0.999 − 10 000

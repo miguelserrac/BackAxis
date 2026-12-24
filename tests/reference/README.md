@@ -17,4 +17,8 @@ python tests/reference/export_fixtures.py          # about 20 s, no network
   Signals are lists of the bar indexes where they are true.
 * Wall-clock values (elapsed times, run ids, log offsets) are removed or replaced by `<T>`.
 
+`record_providers.py` needs the network and records answers of Yahoo Finance and the exchanges;
+`export_csv.py` covers the CSV importer and `export_store.py` writes a database and backup files as
+the Python releases did. Their output goes to `tests/fixtures/providers/` and `tests/fixtures/store/`.
+
 Never edit a fixture by hand to make a Rust test pass.

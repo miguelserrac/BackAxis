@@ -1,19 +1,19 @@
 [workspace]
 resolver = "2"
-members = ["crates/backaxis-engine"]
+members = ["crates/backaxis-engine", "crates/backaxis-server"]
 
 [workspace.package]
 version = "0.8.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.89"
 license = "MIT"
 repository = "https://github.com/miguelserrac/BackAxis"
 
 [workspace.dependencies]
-log = "0.4"
 backaxis-engine = { path = "crates/backaxis-engine" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = { version = "0.10", features = ["serde"] }
+log = "0.4"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

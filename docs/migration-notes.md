@@ -78,6 +78,32 @@ compare identically-labeled Series objects") and every combination is marked inv
 always ends in "Walk-forward produced no out-of-sample segments". Reproduced; the grid search of the
 same strategy works. Rust: same error. Suggested fix: slice the benchmark together with the candles.
 
+### D9. A range that starts before the pair was listed has no data
+
+Coinbase, OKX, KuCoin and Bitstamp answer a page without candles when it is older than the listing,
+and Kraken only keeps the last 720. `fetch_ccxt` stops at the first empty page and reports success,
+so SOL/USD from 2016 to 2021 gives "No data" and no backup exchange is tried. The range is also
+recorded as covered, so asking again does not download it. Reproduced with the recorded responses
+(`*_before_listing`, `kraken_1d`). Binance and Bybit start at the first candle and are not affected.
+Rust: same behaviour. Suggested fix: try the next exchange when the answer is empty.
+
+### D10. Bitstamp weekly candles last three days
+
+ccxt 4.5.99 maps the weekly timeframe of Bitstamp to 259,200 s (3 days) because the exchange has no
+weekly bars. BackAxis stores them as weekly. Rust: same request. Suggested fix: refuse the
+timeframe, so a backup exchange serves it.
+
+### D11. CSV rows with a trailing comma shift the columns
+
+If every row ends with a comma and the header does not, pandas takes the first column as an index:
+the opens are read as dates, and the file is imported as candles of 1970 without any error.
+Rust: same behaviour. Suggested fix: ignore empty trailing cells.
+
+### D12. CSV dates written as `20240102` are read as Unix times
+
+A numeric date column is always a number of seconds or milliseconds, so compact dates become
+candles of August 1970 without any error. Rust: same behaviour. Suggested fix: accept `YYYYMMDD`.
+
 ## Documentation that disagrees with the code
 
 * The README lists 10 MCP tools; the code has 11 (`run_signal_scanner` is missing from the table).
@@ -96,3 +122,13 @@ same strategy works. Rust: same error. Suggested fix: slice the benchmark togeth
 * A parallel grid search reports `N threads` as its mode instead of `N processes`.
 * The demo series are the same bundled CSV files. The script that generated them once with numpy
   (`sample.generate`) is not ported: the application never runs it.
+* `yfinance` and `ccxt` are replaced by direct HTTP requests to the same addresses with the same
+  parameters. `tests/reference/record_providers.py` records real answers together with the candles
+  that those libraries obtain from them. Binance is recorded from its public mirror
+  (`data-api.binance.vision`) and Bybit is built by hand: both block the region of the build machine.
+* The exchanges offered in the settings are supported: Binance, Kraken, Coinbase, OKX, KuCoin, Bybit
+  and Bitstamp. The field for backup exchanges is free text and ccxt accepted a hundred others;
+  those names now give "Unknown exchange". Perpetuals (`BTC/USDT:USDT`) work in Binance, Bybit and
+  OKX.
+* An unknown pair is detected from the answer of the exchange instead of downloading its whole
+  market list first. The message to the user is the same.

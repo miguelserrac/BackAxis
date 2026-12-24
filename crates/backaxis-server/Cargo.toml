@@ -1,0 +1,32 @@
+[package]
+name = "backaxis-server"
+description = "BackAxis local services: market data, storage, HTTP API and MCP server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+backaxis-engine.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+log.workspace = true
+serde_json.workspace = true
+# TLS uses the certificate store of the system and the ring provider (no C toolchain needed).
+reqwest = { version = "0.13", default-features = false, features = [
+    "blocking",
+    "charset",
+    "cookies",
+    "gzip",
+    "http2",
+    "rustls-no-provider",
+    "system-proxy",
+] }
+rusqlite = { version = "0.44", features = ["backup", "bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+flate2 = "1"
+regex = "1"
+tempfile = "3"
