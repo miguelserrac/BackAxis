@@ -700,6 +700,8 @@ def part_portfolio() -> None:
             rec = in_lang(lang, lambda: run_portfolio(market_data(), PortfolioRequest.model_validate(req)))
             if "ok" in rec:  # assets load in parallel, so the order of the log lines is not part of the reference
                 rec["ok"]["log"].sort(key=lambda e: (e["msg"], e["level"]))
+                status = rec["ok"]["data_status"]
+                status["sources"] = dict(sorted(status["sources"].items()))
             out.append({"key": key, "lang": lang, "request": req} | rec)
     write("portfolio", out)
 
