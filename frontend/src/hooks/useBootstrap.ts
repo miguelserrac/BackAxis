@@ -10,7 +10,7 @@ const STARTUP_PROBES = 300;
 
 /**
  * Waits for the local engine, then loads strategies and settings. Keeps polling health.
- * While the engine boots (PyInstaller unpacking on slow machines) the state stays
+ * While the engine opens its database the state stays
  * "starting" with a calm banner instead of transient connection errors.
  */
 export function useBootstrap() {
@@ -28,7 +28,7 @@ export function useBootstrap() {
         if (engine !== "online") {
           const recovered = loaded;
           setEngine("online", h.version);
-          log("engine", i18n().t("console.engineOnline", { v: h.version, py: h.python, db: h.db_path }), "success");
+          log("engine", i18n().t("console.engineOnline", { v: h.version, db: h.db_path }), "success");
           if (recovered) useApp.getState().toast({ kind: "success", title: i18n().t("robust.engine.back") });
         }
         if (!loaded) {

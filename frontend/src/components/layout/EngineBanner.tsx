@@ -9,7 +9,7 @@ import { Button, Spinner } from "../ui/Button";
 
 /**
  * Discreet engine status bar for every window. A cold start shows a calm
- * "Starting the engine…" line (no transient red errors while the sidecar boots);
+ * "Starting the engine…" line (no transient red errors while its database opens);
  * a crash or hang reported by the shell's watchdog shows the state and a
  * "Restart engine" action once automatic restarts are exhausted.
  */

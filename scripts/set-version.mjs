@@ -35,7 +35,9 @@ const json = (rel) =>
 json("package.json");
 json("frontend/package.json");
 json("src-tauri/tauri.conf.json");
-edit("src-tauri/Cargo.toml", (s) => s.replace(/^version = ".*"$/m, `version = "${version}"`));
-edit("backend/pyproject.toml", (s) => s.replace(/^version = ".*"$/m, `version = "${version}"`));
-edit("backend/backaxis/__init__.py", (s) => s.replace(/__version__ = ".*"/, `__version__ = "${version}"`));
+// Every crate takes its version from the workspace.
+edit("Cargo.toml", (s) => s.replace(/^version = ".*"$/m, `version = "${version}"`));
+edit("Cargo.lock", (s) =>
+  s.replace(/^(name = "backaxis(?:-engine|-server)?"\r?\nversion = ").*"$/gm, `$1${version}"`),
+);
 console.log(`Version set to ${version}`);

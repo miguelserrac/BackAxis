@@ -110,7 +110,7 @@ export const esRobust: DictionaryRobust = {
     },
     engine: {
       starting: "Iniciando el motor…",
-      startingHint: "El primer arranque puede tardar algo más mientras el motor se descomprime.",
+      startingHint: "El primer arranque tras una actualización puede tardar algo más mientras se prepara la base de datos.",
       restarting: "Reiniciando el motor…",
       crashed: "El motor se ha detenido inesperadamente.",
       unresponsive: "El motor ha dejado de responder.",

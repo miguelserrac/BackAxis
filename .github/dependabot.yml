@@ -4,7 +4,7 @@ version: 2
 # most one routine pull request a week (security fixes are still raised on their own).
 updates:
   - package-ecosystem: pip
-    directory: /backend
+    directory: /crates/backaxis-server/tests
     schedule:
       interval: weekly
       day: monday
@@ -39,7 +39,7 @@ updates:
         patterns: ["@tauri-apps/*"]
 
   - package-ecosystem: cargo
-    directory: /src-tauri
+    directory: /
     schedule:
       interval: weekly
       day: monday

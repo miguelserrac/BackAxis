@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/backaxis-engine", "crates/backaxis-server"]
+members = ["crates/backaxis-engine", "crates/backaxis-server", "src-tauri"]
+# The desktop shell needs the web view libraries of the system, so `cargo test` leaves it out.
+default-members = ["crates/backaxis-engine", "crates/backaxis-server"]
 
 [workspace.package]
 version = "0.8.0"

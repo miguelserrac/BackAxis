@@ -1,7 +1,7 @@
 {
   "name": "backaxis-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.8.0",
   "description": "BackAxis desktop UI (React + Vite + TypeScript + Tailwind)",
   "author": "Miguel Serra Cortés <miseco.usa@gmail.com>",
   "license": "MIT",

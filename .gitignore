@@ -4,7 +4,7 @@ frontend/dist/
 *.tsbuildinfo
 
 # Rust / Tauri
-src-tauri/target/
+/target/
 src-tauri/gen/schemas/
 
 # Python
@@ -13,9 +13,6 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
-backend/build/
-backend/dist/
-*.egg-info/
 
 # Local data
 *.db
@@ -30,7 +27,6 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 
-# Generated engine bundle (keep the placeholder)
+# Console executable, built before each installer
 src-tauri/engine/*
 !src-tauri/engine/README.md
-/target/

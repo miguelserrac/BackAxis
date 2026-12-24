@@ -2,7 +2,7 @@
 //!
 //! Window families (by label):
 //! * `main` and `workspace-*`: full, independent BackAxis workspaces. All of them
-//!   talk to the single engine process owned by the shell.
+//!   talk to the single engine owned by the shell.
 //! * `panel-*`: pop-out windows that render one panel of a parent workspace.
 //!
 //! Lifecycle rules:
@@ -196,17 +196,12 @@ fn resolve_geometry<R: Runtime>(
             if let Some(i) = monitor_for(&monitors, &g) {
                 // Shrink to the monitor if the stored size no longer fits (e.g. resolution change).
                 let wa = monitors[i].work_area();
-                return Some(Geometry {
-                    width: g.width.min(wa.size.width),
-                    height: g.height.min(wa.size.height),
-                    ..g
-                });
+                return Some(Geometry { width: g.width.min(wa.size.width), height: g.height.min(wa.size.height), ..g });
             }
         }
     }
-    let fallback = preferred
-        .or_else(|| app.primary_monitor().ok().flatten())
-        .or_else(|| monitors.into_iter().next())?;
+    let fallback =
+        preferred.or_else(|| app.primary_monitor().ok().flatten()).or_else(|| monitors.into_iter().next())?;
     let mut g = centered_on(&fallback, default_logical);
     g.always_on_top = stored.map(|s| s.always_on_top).unwrap_or(false);
     Some(g)
@@ -269,11 +264,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
         }
         WindowEvent::CloseRequested { .. } if is_workspace(&label) => {
-            let others = app
-                .webview_windows()
-                .keys()
-                .filter(|l| is_workspace(l) && **l != label)
-                .count();
+            let others = app.webview_windows().keys().filter(|l| is_workspace(l) && **l != label).count();
             let panels = registry.panels();
             if others == 0 {
                 // Last workspace: close every pop-out and stop the shared engine.
@@ -339,9 +330,7 @@ pub async fn open_workspace_window(
         g.maximized = false;
         g
     });
-    let preferred = app
-        .get_webview_window(MAIN_LABEL)
-        .and_then(|w| w.current_monitor().ok().flatten());
+    let preferred = app.get_webview_window(MAIN_LABEL).and_then(|w| w.current_monitor().ok().flatten());
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html?mode=workspace".into()))
         .title(title)
         .inner_size(1480.0, 920.0)
@@ -389,10 +378,11 @@ pub async fn open_panel(
         let _ = existing.set_focus();
         return Ok(OpenedPanel { label, existed: true });
     }
-    registry.panels.lock().unwrap().insert(
-        label.clone(),
-        PanelInfo { label: label.clone(), parent: parent.clone(), kind: kind.clone() },
-    );
+    registry
+        .panels
+        .lock()
+        .unwrap()
+        .insert(label.clone(), PanelInfo { label: label.clone(), parent: parent.clone(), kind: kind.clone() });
     let default_size = (width.unwrap_or(960.0).clamp(360.0, 2400.0), height.unwrap_or(640.0).clamp(260.0, 1600.0));
     let stored = registry.stored(&format!("panel:{kind}"));
     let url = format!("index.html?mode=panel&panel={kind}&parent={parent}");
@@ -468,11 +458,7 @@ pub fn bring_all_to_front(app: AppHandle, window: Window) {
 
 /// Pins or unpins the calling pop-out and remembers the choice for that panel type.
 #[tauri::command]
-pub fn set_always_on_top(
-    window: Window,
-    registry: tauri::State<'_, WindowRegistry>,
-    on: bool,
-) -> Result<bool, String> {
+pub fn set_always_on_top(window: Window, registry: tauri::State<'_, WindowRegistry>, on: bool) -> Result<bool, String> {
     window.set_always_on_top(on).map_err(|e| e.to_string())?;
     if let Some(key) = registry.geometry_key(window.label()) {
         registry.remember(key, |g| g.always_on_top = on);

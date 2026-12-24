@@ -183,9 +183,10 @@ function PythonPanel() {
               <span className="truncate text-ink">{s.name}</span>
             </div>
           ))}
+          {info.python_missing && <p className="py-0.5 text-[11px] leading-snug text-neg">{info.python_missing}</p>}
           {info.errors.map((e) => (
             <div key={e.file} className="py-0.5 text-[11px]">
-              <Badge tone="neg">{e.file}</Badge> <span className="text-neg">{e.error}</span>
+              <Badge tone="neg">{e.file}</Badge> {e.error !== info.python_missing && <span className="text-neg">{e.error}</span>}
             </div>
           ))}
         </>

@@ -341,7 +341,7 @@ const enBase = {
     levels: { info: "info", warn: "warn", error: "error", success: "ok" },
     scopes: { backtest: "backtest", engine: "engine", compare: "compare", optimize: "optimize", data: "data", mcp: "mcp" } as Record<string, string>,
     running: "Running {symbol} {tf} · {strategy}",
-    engineOnline: "Engine online · v{v} · Python {py} · {db}",
+    engineOnline: "Engine online · v{v} · {db}",
     engineDown: "Engine not reachable",
     imported: "Imported CSV {file} as {symbol} ({n} rows)",
   },

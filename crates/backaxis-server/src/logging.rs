@@ -99,6 +99,9 @@ pub fn init(dir: &Path, level: LevelFilter) -> io::Result<()> {
     let file = RotatingFile::new(dir.join(LOG_FILE), MAX_BYTES, BACKUPS);
     log::set_max_level(level);
     // Fails only when the process already has a logger.
-    let _ = log::set_boxed_logger(Box::new(Logger { file: Mutex::new(file), level }));
+    if log::set_boxed_logger(Box::new(Logger { file: Mutex::new(file), level })).is_ok() {
+        // The desktop application has no terminal where a panic could be read.
+        std::panic::set_hook(Box::new(|info| log::error!(target: "backaxis", "{info}")));
+    }
     Ok(())
 }

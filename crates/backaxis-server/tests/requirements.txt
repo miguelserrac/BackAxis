@@ -1,0 +1,3 @@
+# Python packages of the tests of user plugins.
+numpy==2.5.5
+pandas==3.1.2

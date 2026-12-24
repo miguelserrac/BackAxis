@@ -108,7 +108,7 @@ export const enRobust = {
     },
     engine: {
       starting: "Starting the engine…",
-      startingHint: "The first launch can take a little longer while the engine unpacks.",
+      startingHint: "The first launch after an update can take a little longer while the database is prepared.",
       restarting: "Restarting the engine…",
       crashed: "The engine stopped unexpectedly.",
       unresponsive: "The engine stopped responding.",

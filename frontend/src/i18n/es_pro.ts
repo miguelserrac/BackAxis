@@ -333,7 +333,7 @@ export const esPro: DictionaryPro = {
     empty: "Todavía no hay reglas",
     confirmDelete: "¿Eliminar esta estrategia?",
     python: "Estrategias en Python",
-    pythonHint: "Avanzado: coloca archivos .py en la carpeta indicada. Cada archivo se valida (firma y ejecución de prueba) antes de registrarlo.",
+    pythonHint: "Avanzado: coloca archivos .py en la carpeta indicada. Cada archivo se valida (firma y ejecución de prueba) antes de registrarlo. Necesitan Python 3 con pandas y numpy instalados en este equipo (pip install pandas numpy).",
     folder: "Carpeta",
     reload: "Recargar",
     template: "Copiar plantilla",

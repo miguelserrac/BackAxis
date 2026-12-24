@@ -2,15 +2,12 @@
 //!
 //! Responsibilities of the native layer:
 //! * own the application windows and their lifecycle (see `windows`),
-//! * start the Python quantitative engine as a background sidecar on a free
-//!   localhost port, pass it the per-user data and log directories and its own PID,
-//!   supervise it (crash / hang detection, limited automatic restarts, manual
-//!   restart from any window) and keep the shell's logs (see `engine`),
+//! * run the quantitative engine inside this process, on a free localhost port, with the
+//!   per-user data and log directories, and keep the shell's logs (see `engine`),
 //! * share that single engine with every window and expose native file dialogs,
 //! * keep the engine on a stable, user-configured port while its MCP server is
 //!   enabled (read from `mcp.json`), so external MCP clients keep working across restarts,
-//! * terminate the engine cleanly when the last workspace window closes or the app
-//!   exits (the engine also watches the parent PID, so it never outlives a crashed shell).
+//! * stop the engine when the last workspace window closes or the app exits.
 
 mod engine;
 mod windows;
@@ -100,11 +97,7 @@ async fn save_binary_file(
     data_base64: String,
     title: Option<String>,
 ) -> Result<Option<String>, String> {
-    let ext = Path::new(&default_name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("bin")
-        .to_lowercase();
+    let ext = Path::new(&default_name).extension().and_then(|e| e.to_str()).unwrap_or("bin").to_lowercase();
     let bytes = decode_base64(&data_base64)?;
     let picked = app
         .dialog()
@@ -129,11 +122,7 @@ async fn save_text_file(
     contents: String,
     title: Option<String>,
 ) -> Result<Option<String>, String> {
-    let ext = Path::new(&default_name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("txt")
-        .to_lowercase();
+    let ext = Path::new(&default_name).extension().and_then(|e| e.to_str()).unwrap_or("txt").to_lowercase();
     let label = match ext.as_str() {
         "csv" => "CSV",
         "json" => "JSON",
@@ -173,9 +162,13 @@ struct UpdateInfo {
 #[serde(tag = "event", content = "data", rename_all = "camelCase")]
 enum DownloadEvent {
     #[serde(rename_all = "camelCase")]
-    Started { content_length: Option<u64> },
+    Started {
+        content_length: Option<u64>,
+    },
     #[serde(rename_all = "camelCase")]
-    Progress { chunk_length: usize },
+    Progress {
+        chunk_length: usize,
+    },
     Finished,
 }
 
@@ -189,12 +182,8 @@ async fn check_update(
 ) -> Result<Option<UpdateInfo>, String> {
     let endpoint = if channel == "prerelease" { PRERELEASE_ENDPOINT } else { STABLE_ENDPOINT };
     let url = endpoint.parse().map_err(|e| format!("{e}"))?;
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![url])
-        .map_err(|e| e.to_string())?
-        .build()
-        .map_err(|e| e.to_string())?;
+    let updater =
+        app.updater_builder().endpoints(vec![url]).map_err(|e| e.to_string())?.build().map_err(|e| e.to_string())?;
     let update = updater.check().await.map_err(|e| e.to_string())?;
     let info = update.as_ref().map(|u| UpdateInfo {
         version: u.version.clone(),
@@ -210,12 +199,7 @@ async fn check_update(
 /// On Windows the installer takes over and the app exits when it starts.
 #[tauri::command]
 async fn install_update(pending: State<'_, PendingUpdate>, on_event: Channel<DownloadEvent>) -> Result<(), String> {
-    let update = pending
-        .0
-        .lock()
-        .map_err(|e| e.to_string())?
-        .take()
-        .ok_or_else(|| "No pending update".to_string())?;
+    let update = pending.0.lock().map_err(|e| e.to_string())?.take().ok_or_else(|| "No pending update".to_string())?;
     let mut started = false;
     let progress = on_event.clone();
     update
@@ -240,9 +224,9 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             // A second launch focuses an existing workspace instead of starting another engine.
-            let target = app.get_webview_window(windows::MAIN_LABEL).or_else(|| {
-                app.webview_windows().into_iter().find(|(l, _)| windows::is_workspace(l)).map(|(_, w)| w)
-            });
+            let target = app
+                .get_webview_window(windows::MAIN_LABEL)
+                .or_else(|| app.webview_windows().into_iter().find(|(l, _)| windows::is_workspace(l)).map(|(_, w)| w));
             if let Some(window) = target {
                 let _ = window.unminimize();
                 let _ = window.show();
@@ -257,9 +241,7 @@ pub fn run() {
         .manage(PendingUpdate::default())
         .manage(WindowRegistry::default())
         .setup(|app| {
-            let engine = engine::start(app.handle());
-            app.manage(engine);
-            engine::watch(app.handle());
+            engine::start(app.handle());
             app.state::<WindowRegistry>().load(app.handle());
             windows::restore_main(app.handle());
             Ok(())
@@ -290,7 +272,6 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::ExitRequested { .. } = event {
-            // The watchdog must not mistake a normal shutdown for a crash.
             if let Some(engine) = handle.try_state::<Engine>() {
                 engine::host_log(engine.log_dir(), "exit requested");
             }

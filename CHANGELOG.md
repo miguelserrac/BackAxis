@@ -4,11 +4,20 @@ All notable changes to BackAxis are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-No git tags have been published yet: `0.1.0` is the version declared in every
-manifest, and everything after the initial release is listed under *Unreleased*
-until the next tagged release.
 
-## [Unreleased]
+## [0.8.0] - Unreleased
+
+### Changed
+- **The engine is now written in Rust** and runs inside the application. There is no background process, PyInstaller bundle or Python in the installer. Trades, metrics, `data_hash` and Monte Carlo paths match the Python engine, and the HTTP API, the MCP tools, the database and the backup files are the same.
+- Yahoo Finance and the crypto exchanges are read directly, without `yfinance` or `ccxt`. The supported exchanges are Binance, Kraken, Coinbase, OKX, KuCoin, Bybit and Bitstamp; other names accepted by `ccxt` as backup exchanges no longer work.
+- **Python strategy plugins** keep working without changes, now with the Python installed on the computer (Python 3 with pandas and numpy). Without it the rest of the application works and the Builder explains what to install.
+- MCP clients configured over HTTP or stdio need no changes: the console executable stays at the same path.
+- The engine log is `backend.log`; `engine.log` is no longer written.
+
+### Removed
+- The generated API documentation (`/docs`, `/openapi.json`) of the local engine.
+
+## [0.2.0 – 0.7.1] - 2026-12-20 to 2026-12-21
 
 ### Added
 - **Signal Scanner** (Ctrl+8): current signal of up to six strategies on the last closed bar of every asset in a watchlist or quick list, with trend regime, cache/network source, sorting, filters, one-click Backtest / new window / Paper Trading, job cancellation and a `run_signal_scanner` MCP tool.
@@ -59,5 +68,6 @@ until the next tagged release.
 ### Added
 - Initial release of BackAxis: Tauri v2 desktop shell, Python engine sidecar with automatic market data (Yahoo Finance, ccxt) and SQLite cache, vectorized backtesting with next-bar execution, metrics, optimization and strategy comparison.
 
-[Unreleased]: https://github.com/miguelserrac/BackAxis/commits/main
+[0.8.0]: https://github.com/miguelserrac/BackAxis/commits/main
+[0.2.0 – 0.7.1]: https://github.com/miguelserrac/BackAxis/releases
 [0.1.0]: https://github.com/miguelserrac/BackAxis/commit/1ed3b84

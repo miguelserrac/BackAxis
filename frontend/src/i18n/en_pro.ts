@@ -331,7 +331,7 @@ export const enPro = {
     empty: "No rules yet",
     confirmDelete: "Delete this strategy?",
     python: "Python strategies",
-    pythonHint: "Advanced: drop .py files into the folder below. Each file is validated (signature and dry run) before it is registered.",
+    pythonHint: "Advanced: drop .py files into the folder below. Each file is validated (signature and dry run) before it is registered. They need Python 3 with pandas and numpy installed on this computer (pip install pandas numpy).",
     folder: "Folder",
     reload: "Reload",
     template: "Copy template",

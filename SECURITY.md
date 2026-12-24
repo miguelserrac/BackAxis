@@ -12,9 +12,9 @@ the newest version (Settings → Updates) before reporting.
 
 | Area | How it works |
 | --- | --- |
-| **Local engine API** | The Python engine listens only on the loopback interface (`127.0.0.1`, `localhost` or `::1`); any other `--host` is refused at start-up. Cross-origin requests are accepted only from the desktop shell and local development origins (`localhost` / `127.0.0.1`). |
+| **Local engine API** | The engine listens only on the loopback interface (`127.0.0.1`); any other `--host` of the console executable is refused at start-up. Cross-origin requests are accepted only from the desktop shell and local development origins (`localhost` / `127.0.0.1`). |
 | **MCP server** | Off by default. When enabled it is served on the same loopback port (`/mcp`), rejects non-loopback clients and foreign `Host` / `Origin` headers, and can require a bearer token. Its tools are typed and validated: there is **no arbitrary code execution**, downloads are rate-limited and heavy jobs are bounded. |
-| **Strategies** | Built-in strategies and the visual Builder are data, not code. Python strategy plugins are loaded only from your own user strategies folder, by your choice. |
+| **Strategies** | Built-in strategies and the visual Builder are data, not code. Python strategy plugins are loaded only from your own user strategies folder, by your choice, and run in a separate process with the Python installed on your computer. MCP clients cannot create or change them. |
 | **Data at rest** | Market data, snapshots, settings and paper trades live in a local SQLite database in your user profile. Nothing is uploaded. |
 | **Webhooks and tokens** | Discord webhook URLs, Telegram bot tokens and chat IDs are stored only in the local database, are sent only to the service you configure (HTTPS, short timeout, background thread), are redacted from every log line and are never included in error messages. Treat them like passwords: anyone holding the URL or token can post to your channel. Full backups exported from Settings include your settings, so keep backup files private. |
 | **Diagnostics `.zip`** | Built on demand from Settings. Session and MCP tokens, `Authorization` headers, API keys, secrets, passwords, webhook URLs, bot tokens, chat IDs, e-mail addresses and user names inside paths are redacted before the archive is written. Review it before sharing. |

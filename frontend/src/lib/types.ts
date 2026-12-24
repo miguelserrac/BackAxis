@@ -574,6 +574,8 @@ export interface UserStrategiesInfo {
   loaded: StrategyInfo[];
   errors: { file: string; error: string }[];
   template: string;
+  /** What to install when there are plugins and no suitable Python; null otherwise. */
+  python_missing: string | null;
 }
 
 export interface Watchlist {

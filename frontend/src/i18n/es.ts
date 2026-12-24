@@ -347,7 +347,7 @@ export const es: Dictionary = {
     levels: { info: "info", warn: "aviso", error: "error", success: "ok" },
     scopes: { backtest: "backtest", engine: "motor", compare: "comparar", optimize: "optimizar", data: "datos", mcp: "mcp" },
     running: "Ejecutando {symbol} {tf} · {strategy}",
-    engineOnline: "Motor en línea · v{v} · Python {py} · {db}",
+    engineOnline: "Motor en línea · v{v} · {db}",
     engineDown: "No se puede conectar con el motor",
     imported: "CSV {file} importado como {symbol} ({n} filas)",
   },

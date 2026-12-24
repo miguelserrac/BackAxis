@@ -114,7 +114,7 @@ const notifying = <T>(p: Promise<T>, ...topics: DataTopic[]): Promise<T> =>
 export const api = {
   baseUrl: base,
   health: () =>
-    request<{ status: string; version: string; uptime_s: number; db_path: string; python: string; schema_version?: number; offline?: boolean }>("/api/health", {
+    request<{ status: string; version: string; uptime_s: number; db_path: string; schema_version?: number; offline?: boolean }>("/api/health", {
       timeoutMs: 2500,
     }),
   strategies: () => request<StrategyInfo[]>("/api/strategies"),

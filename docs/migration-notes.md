@@ -112,7 +112,7 @@ candles of August 1970 without any error. Rust: same behaviour. Suggested fix: a
 
 * Dependencies are pinned exactly in `backend/requirements*.txt`, with every transitive package in
   `backend/requirements.lock`. numpy 2.5.5 needs Python 3.12 or later, so CI runs on 3.13 only.
-* The reference fixtures are described in `tests/reference/README.md`.
+* The reference fixtures are described in `tests/fixtures/README.md`.
 * `portfolio` loads its assets in parallel, so the order of its log lines varies between runs in
   Python; the fixtures store them sorted.
 * Validation errors of the Strategy Builder keep the message and the path of the field, without the
@@ -168,3 +168,19 @@ candles of August 1970 without any error. Rust: same behaviour. Suggested fix: a
   are not repeated in the service. Clients never saw those messages.
 - Requests above 4 MiB are refused with the default limit of the SDK. Python had none.
 - The console executable no longer has `--parent-pid`, which belonged to the supervision of the sidecar.
+
+### Desktop application
+
+* The shell reserves the port before it opens the windows and opens the database in the background, so
+  the interface can send requests from the first moment. They wait until the engine is ready.
+* The watchdog and the automatic restarts are gone with the process they supervised. An engine that
+  cannot start (for example, a database that does not open) is reported as before, with the action
+  "Restart engine".
+* The release profile no longer aborts on panic: a panic inside one job or request must not close the
+  application. Panics are written to `backend.log`.
+* The console executable is installed as `engine/backaxis-engine.exe`, the path of the Python engine,
+  so MCP clients configured over stdio need no change.
+* The installer deletes `engine/_internal`, the libraries of the Python engine, because an update
+  installs over the previous version.
+* The previous releases kept every candle, setting and snapshot in the same folder and database that
+  this version opens; the schema version is still 4.

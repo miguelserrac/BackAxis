@@ -2,7 +2,7 @@
 
 This document describes, at formula level, how BackAxis turns candles and a
 strategy into trades, equity and metrics. It is the reference for the golden
-reconciliation tests in `backend/tests/test_golden.py`: any change to these
+reconciliation tests in `crates/backaxis-engine/tests/execution.rs`: any change to these
 rules is a change of the execution model and must update both.
 
 BackAxis is an analytical and educational tool. Nothing here is financial
@@ -17,10 +17,10 @@ future results.
 
 | Source | Symbols | Notes |
 | --- | --- | --- |
-| Yahoo Finance (`yfinance`) | stocks, ETFs, indices, forex, futures (`AAPL`, `SPY`, `^GSPC`, `EURUSD=X`, `GC=F`) | 15-minute bars for the last 60 days, hourly bars for the last 730 days; 4-hour bars are resampled from hourly data |
-| `ccxt` | crypto pairs (`BTC/USDT`) | preferred exchange plus configurable backups (default: Kraken, Coinbase, OKX, KuCoin, Bybit) |
+| Yahoo Finance | stocks, ETFs, indices, forex, futures (`AAPL`, `SPY`, `^GSPC`, `EURUSD=X`, `GC=F`) | 15-minute bars for the last 60 days, hourly bars for the last 730 days; 4-hour bars are resampled from hourly data |
+| Crypto exchanges | crypto pairs (`BTC/USDT`) | preferred exchange plus configurable backups (default: Kraken, Coinbase, OKX, KuCoin, Bybit) |
 | CSV import | `CSV:<name>` | any file with a date column and OHLC(V) columns |
-| Bundled demo dataset | `DEMO:INDEX`, `DEMO:CRYPTO` | **synthetic** daily series generated from a fixed seed (`backaxis/sample.py`); not quotes of any real asset |
+| Bundled demo dataset | `DEMO:INDEX`, `DEMO:CRYPTO` | **synthetic** daily series generated from a fixed seed (`crates/backaxis-engine/src/sample.rs`); not quotes of any real asset |
 
 Every candle is stored in SQLite (`backaxis_cache.db`) with a **UTC** Unix
 timestamp. Daily and weekly Yahoo bars keep the exchange calendar date at
@@ -40,7 +40,7 @@ Crypto, forex and CSV series have a single mode.
 
 ### 1.3 Integrity inspection
 
-`backaxis/data/quality.py` classifies findings in two groups.
+`crates/backaxis-engine/src/quality.rs` classifies findings in two groups.
 
 **Structural errors** (real defects, counted as issues; any of them makes the
 severity `error`):

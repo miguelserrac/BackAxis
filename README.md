@@ -17,8 +17,6 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 ![Rust](https://img.shields.io/badge/Rust-stable-000000?logo=rust)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-local%20API-009688?logo=fastapi&logoColor=white)
 
 [**⬇ Download BackAxis-Setup.exe**](https://github.com/miguelserrac/BackAxis/releases/latest/download/BackAxis-Setup.exe)
 
@@ -32,13 +30,13 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 
 ## Highlights
 
-- **Zero CSV workflow.** Type a ticker and run. Stocks, ETFs, indices and forex come from **Yahoo Finance** (`AAPL`, `SPY`, `^GSPC`, `EURUSD=X`); crypto pairs come from **Binance via ccxt** (`BTC/USDT`, `ETH/USDT`), with automatic fallback to other major exchanges.
+- **Zero CSV workflow.** Type a ticker and run. Stocks, ETFs, indices and forex come from **Yahoo Finance** (`AAPL`, `SPY`, `^GSPC`, `EURUSD=X`); crypto pairs come from **Binance** (`BTC/USDT`, `ETH/USDT`), with automatic fallback to other major exchanges.
 - **Smart local cache.** Every download is stored in `backaxis_cache.db` (SQLite). Later runs load instantly from disk, and only the candles that are missing get downloaded.
 - **Institutional execution engine.** Signals computed on the close of bar *t* are filled at the **open of bar *t+1*** (no look-ahead bias). Long only, short only or long & short; market, limit and stop orders; maker/taker fees with a minimum per fill, spread, fixed or ATR-scaled slippage, and borrow/funding costs.
 - **Position & risk management:** % or ATR stop-loss, take-profit, % or ATR trailing stops, break-even after +X% or +XR, scale-out at TP1, time stops, pyramiding, trend/ADX/volatility/session filters, cooldown after stops and account circuit breakers (daily loss, max drawdown pause or size reduction, losing streaks), all logged in the Execution Log.
 - **Professional sizing:** % of equity, fixed fractional risk (sized from the stop distance), fixed amount, volatility targeting and capped (half-)Kelly.
 - **Smart defaults:** automatic asset-class detection (equity/ETF, index, forex, crypto) sets the annualization factor (252 vs 365 days), typical costs, currency and price precision. Six one-click professional profiles (conservative swing, balanced quant, aggressive momentum, crypto spot, crypto perpetuals, intraday), plus your own.
-- **Eleven built-in strategies:** SMA/EMA crossover, RSI reversion, Bollinger, MACD, Donchian, Turtle (Donchian + EMA + ATR), Keltner, SuperTrend, Stochastic RSI, anchored VWAP reversion and Dual Momentum. Also a **no-code Strategy Builder** (AND/OR rule groups, JSON import/export) and validated **Python strategy plugins**.
+- **Eleven built-in strategies:** SMA/EMA crossover, RSI reversion, Bollinger, MACD, Donchian, Turtle (Donchian + EMA + ATR), Keltner, SuperTrend, Stochastic RSI, anchored VWAP reversion and Dual Momentum. Also a **no-code Strategy Builder** (AND/OR rule groups, JSON import/export) and validated **Python strategy plugins** (they need Python 3 with pandas and numpy on your computer; everything else works without it).
 - **Validation suite:** in-sample/out-of-sample split, walk-forward analysis (rolling or anchored, stitched OOS curve, walk-forward efficiency), plateau-robustness heatmaps, Monte Carlo (trade bootstrap/permutation, block bootstrap of returns) with fan charts and risk-of-ruin, and an overfitting guard.
 - **Tearsheet analytics:** monthly/annual returns matrix, MAE/MFE scatter, return distributions in % and R, weekday/hour/volatility-regime breakdowns, rolling Sharpe, beta and correlation against any benchmark, plus Omega, Ulcer, recovery factor, SQN, VaR/CVaR, payoff, streaks, skewness, kurtosis and Kelly %.
 - **Portfolio backtester:** multi-asset baskets with manual, equal or inverse-volatility weights, calendar or drift rebalancing, correlation matrix and risk/return contribution.
@@ -52,7 +50,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 - **Reproducible results.** Every result carries a deterministic `data_hash` of the exact candles used, the app/engine version, the intrabar policy, costs and the Monte Carlo seed (fixed or random, always reported). Snapshots warn when the cached history no longer matches the data they were captured with.
 - **Works offline from the first launch.** A bundled, clearly labelled **synthetic demo dataset** (`DEMO:INDEX`, `DEMO:CRYPTO`) and a three-step getting-started guide ("Load sample & run") paint charts and KPIs without any data provider.
 - **MCP Server.** An optional local [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets any MCP-compatible client list strategies, check cached data, run backtests, compare, optimize, and run walk-forward, Monte Carlo and portfolio tests with this engine. Loopback only, typed and validated tools, no code execution; results can appear live in the open workspace and its pop-outs.
-- **Native, light and self-updating.** A Tauri v2 (Rust) shell with a small memory footprint and signed in-app updates from GitHub Releases (stable or pre-release channel). The Python engine runs as a managed background sidecar that starts with the app and is always shut down with it.
+- **Native, light and self-updating.** A Tauri v2 (Rust) shell with a small memory footprint and signed in-app updates from GitHub Releases (stable or pre-release channel). The engine is part of the same process: nothing else to start, supervise or shut down.
 
 ## Modules
 
@@ -120,7 +118,7 @@ BackAxis can act as a local **MCP server** so that any client that speaks the Mo
      { "mcpServers": { "backaxis": { "type": "http", "url": "http://127.0.0.1:8765/mcp" } } }
      ```
 
-   - **stdio** (no window, works with the app closed): the same engine executable started with `--mcp`. The card shows the exact path of the installed `backaxis-engine.exe` and your data directory:
+   - **stdio** (no window, works with the app closed): a console executable with the same engine, started with `--mcp`. The card shows the exact path of the installed `backaxis-engine.exe` and your data directory:
 
      ```json
      { "mcpServers": { "backaxis": { "command": "C:\\Users\\<you>\\AppData\\Local\\BackAxis\\engine\\backaxis-engine.exe", "args": ["--mcp", "--data-dir", "C:\\Users\\<you>\\AppData\\Local\\com.miguelserrac.backaxis"] } } }
@@ -143,6 +141,7 @@ npx -y @modelcontextprotocol/inspector --cli http://127.0.0.1:8765/mcp --transpo
 | `get_trade_log` | Paginated trades of a run, filterable by wins, losses, long or short. |
 | `compare_strategies` | Ranked table of strategies / parameter sets on one asset, or one strategy across assets (max 8 runs). |
 | `optimize_parameters` | Bounded grid search (max 400 combinations) ranked in-sample with out-of-sample checks and overfitting warnings. |
+| `run_signal_scanner` | Current signal of one or more strategies on the last closed bar of several assets. |
 | `run_walk_forward` · `run_monte_carlo` · `run_portfolio_backtest` | Walk-forward efficiency (max 10 folds), Monte Carlo risk of ruin (max 2000 paths) and multi-asset portfolios (max 10 assets). |
 
 Answers are compact JSON (no raw candle dumps). Downloads are budgeted so a client cannot flood Yahoo Finance or Binance, heavy jobs are limited to two at a time, and arguments are validated before anything runs.
@@ -153,7 +152,6 @@ Answers are compact JSON (no raw candle dumps). Downloads are budgeted so a clie
 flowchart LR
     subgraph Shell["Tauri v2 shell (Rust)"]
         W[Workspace & pop-out windows<br/>WebView2]
-        L[Sidecar lifecycle<br/>one engine for all windows]
         D[Native dialogs<br/>CSV export]
     end
     subgraph UI["Frontend (React + Vite + TS + Tailwind)"]
@@ -162,65 +160,52 @@ flowchart LR
         S[Zustand store<br/>persisted workspace]
         I[i18n EN/ES<br/>accent theming]
     end
-    subgraph Engine["Python engine sidecar (FastAPI + uvicorn)"]
+    subgraph Engine["Engine, in the same process (Rust)"]
         A[REST API + MCP on 127.0.0.1]
-        BT[Vectorized engine<br/>pandas · numpy]
-        OPT[Grid search<br/>ProcessPoolExecutor]
+        BT[Backtest engine]
+        OPT[Grid search<br/>rayon]
         DATA[Data service]
         DB[(SQLite<br/>backaxis_cache.db)]
     end
-    YF[(Yahoo Finance<br/>yfinance)]
-    CX[(Crypto exchanges<br/>ccxt)]
+    PY[Python of the user<br/>strategy plugins only]
+    YF[(Yahoo Finance)]
+    CX[(Crypto exchanges)]
 
     W --> UI
-    L -- spawns / stops --> Engine
+    Shell -- starts / stops --> Engine
     UI -- HTTP JSON --> A
     A --> BT & OPT & DATA
     DATA <--> DB
     DATA --> YF & CX
+    BT -. signals .-> PY
 ```
 
-- **`src-tauri/`**: the Rust shell. It picks a free localhost port (or the fixed MCP port from `mcp.json` while the MCP server is enabled), launches the engine with the per-user data directory and its own PID, exposes the engine URL (`get_backend_info`) and a native "Save as…" dialog to the UI, and kills the engine on exit. The engine also watches the parent PID, so it never outlives a crashed shell.
+- **`src-tauri/`**: the desktop shell. It reserves a free localhost port (or the fixed MCP port from `mcp.json` while the MCP server is enabled), runs the engine inside its own process with the per-user data directory, and exposes the engine URL (`get_backend_info`) and a native "Save as…" dialog to the UI.
 - **Windows (`src-tauri/src/windows.rs`)**: `main` and `workspace-*` are full workspaces; `panel-*` are pop-outs of one panel. Every window talks to the same engine, so opening windows never starts another engine or another SQLite connection pool. Closing a pop-out docks it back; closing a workspace closes its pop-outs; closing the **last** workspace (or *Quit*) closes everything and stops the engine. Geometry and *always on top* are remembered per window type in `windows.json` and validated against the connected monitors before they are restored. In the UI, windows talk over a `BroadcastChannel` (full results, in-process) with Tauri events as a fallback that only carries references; a pop-out can then fetch the run from the engine's recent-runs cache (`GET /api/runs/{ref}`).
-- **`backend/`**: the quantitative engine. Indicators and signals are fully vectorized. The simulator iterates over *trades* rather than bars, resolving each trade window with numpy searches, and builds the equity curve with array operations. Grid searches ship the data to every worker once (pool initializer) and evaluate combinations across all cores.
+- **`crates/backaxis-engine/`**: the quantitative engine, without I/O: indicators, strategies, simulator, metrics, optimizer, walk-forward, Monte Carlo and portfolios. Heavy jobs use every core with `rayon`, and their results do not depend on the number of threads.
+- **`crates/backaxis-server/`**: market data, SQLite storage, the local HTTP API (`axum`) and the MCP server (`rmcp`). It also builds `backaxis-engine`, the console executable for MCP clients over stdio.
 - **`frontend/`**: the workspace UI. Charts are imperatively managed (no React re-render on crosshair moves), long trade logs are virtualized with `@tanstack/react-virtual`, state lives in selector-based Zustand stores to avoid unnecessary renders, translations live in typed dictionaries (`frontend/src/i18n/en.ts`, `es.ts`; a missing Spanish key is a compile error), and accent colors are CSS variables derived at runtime (`frontend/src/lib/appearance.ts`). Animations use `motion` (Framer Motion).
 
 ### Repository layout
 
 ```
 BackAxis/
-├── backend/                  Python engine (sidecar)
-│   ├── backaxis/
-│   │   ├── data/             providers (yfinance, ccxt, CSV), SQLite cache, incremental service
-│   │   ├── indicators.py     vectorized SMA/EMA/RSI/Bollinger/MACD/Donchian
-│   │   ├── strategies.py     strategy registry + parameter specs
-│   │   ├── engine/           vectorized fast path + event-driven simulator (orders, exits, costs, breakers)
-│   │   ├── metrics.py        performance and professional metrics
-│   │   ├── analytics.py      monthly matrix, breakdowns, rolling stats, IS/OOS split
-│   │   ├── validation.py     walk-forward analysis and Monte Carlo (seeded)
-│   │   ├── scanner.py        signal scanner on the last closed bar
-│   │   ├── paper.py          paper-trading journal (drift, equity, CSV)
-│   │   ├── repro.py          data_hash and reproducibility metadata
-│   │   ├── fx.py             historical FX normalization for portfolios
-│   │   ├── webhooks.py       optional Discord / Telegram notifications
-│   │   ├── diagnostics.py    rotating logs and the sanitized diagnostics .zip
-│   │   ├── sample.py         bundled synthetic demo dataset (sample_data/)
-│   │   ├── portfolio.py      multi-asset portfolio backtester
-│   │   ├── builder.py        JSON rule engine for the Strategy Builder
-│   │   ├── user_strategies.py validated Python strategy plugins
-│   │   ├── assets.py         asset-class detection and defaults
-│   │   ├── optimizer.py      parallel grid search
-│   │   ├── backtest.py       orchestration + JSON serialization
-│   │   ├── api.py            FastAPI app (REST, /mcp, server-sent events)
-│   │   ├── mcp_service.py    validated, rate-limited MCP tools over the real engine
-│   │   ├── mcp_server.py     MCP transports: Streamable HTTP (/mcp) and stdio (--mcp)
-│   │   └── server.py         sidecar entry point (uvicorn, parent watchdog)
-│   ├── tests/                pytest suite, incl. golden reconciliation tests (test_golden.py)
-│   ├── build_sidecar.py      PyInstaller build → src-tauri/engine/
-│   └── smoke_sidecar.py      MCP stdio smoke test of the built sidecar
+├── crates/
+│   ├── backaxis-engine/      quantitative engine (pure logic)
+│   │   ├── src/engine/       simulator (orders, exits, costs, sizing, breakers)
+│   │   ├── src/              indicators, strategies, metrics, optimizer, walk-forward, Monte Carlo, portfolio, scanner…
+│   │   └── tests/            unit, golden and parity tests
+│   └── backaxis-server/      local services and the backaxis-engine console executable
+│       ├── src/data/         Yahoo Finance, exchanges, CSV and the incremental cache service
+│       ├── src/api/          HTTP API, jobs and server-sent events
+│       ├── src/mcp/          MCP tools, Streamable HTTP (/mcp) and stdio (--mcp)
+│       ├── plugins/          helper that runs Python strategy plugins, and their template
+│       └── tests/            storage, providers, API, MCP and plugin tests
+├── tests/fixtures/           inputs and outputs recorded from the Python engine
 ├── frontend/                 React + Vite + TypeScript + Tailwind
 ├── src-tauri/                Tauri v2 configuration, Rust shell, icons
 ├── docs/methodology.md       execution model, costs, KPIs, validation and known limitations
+├── docs/migration-notes.md   decisions and open questions of the move from Python to Rust
 ├── scripts/set-version.mjs   keeps every manifest on the same version
 └── .github/                  CI, Windows installer release pipeline and Dependabot
 ```
@@ -228,20 +213,20 @@ BackAxis/
 ## Download & install
 
 1. Go to the [latest release](https://github.com/miguelserrac/BackAxis/releases/latest) and download **`BackAxis-Setup.exe`** (an `.msi` is also published).
-2. Run the installer. It installs per user and needs no administrator rights. Python and other runtimes are bundled; WebView2 is installed automatically if it is missing.
+2. Run the installer. It installs per user and needs no administrator rights. Nothing else is needed; WebView2 is installed automatically if it is missing.
 3. Open **BackAxis**, type a ticker (e.g. `SPY`) and press <kbd>Ctrl</kbd>+<kbd>R</kbd>.
 
 > The installer is not code-signed yet, so Windows SmartScreen may show a warning: click **More info → Run anyway**.
 
-User data (cache database, saved backtests, settings) lives in `%LOCALAPPDATA%\com.miguelserrac.backaxis\`. Engine logs are written to `%LOCALAPPDATA%\com.miguelserrac.backaxis\logs\engine.log`.
+User data (cache database, saved backtests, settings) lives in `%LOCALAPPDATA%\com.miguelserrac.backaxis\`. Engine logs are written to `%LOCALAPPDATA%\com.miguelserrac.backaxis\logs\backend.log`.
 
 ## Local development
 
 ### Prerequisites
 
 - **Node.js 20+** and npm
-- **Python 3.11+**
-- **Rust** (stable) via [rustup](https://rustup.rs)
+- **Rust** 1.89+ via [rustup](https://rustup.rs)
+- **Python 3.12+**, only to run the tests of the strategy plugins
 - Windows: Microsoft C++ Build Tools and WebView2 (preinstalled on Windows 10/11). Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev`. See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ### 1. Install dependencies
@@ -259,7 +244,7 @@ npm install
 ```
 
 ```bash
-python -m pip install -r backend/requirements-dev.txt
+python -m pip install -r crates/backaxis-server/tests/requirements.txt   # only for the plugin tests
 ```
 
 ### 2. Run the desktop app in development mode
@@ -268,9 +253,9 @@ python -m pip install -r backend/requirements-dev.txt
 npm run dev
 ```
 
-This starts Vite and the Tauri window. In development the shell launches the engine from source (`python -m backaxis` on port 8765). Set `BACKAXIS_PYTHON` to choose a specific interpreter, or `BACKAXIS_BACKEND_URL` to attach to an engine you started yourself.
+This starts Vite and the Tauri window. In development the engine listens on port 8765. Set `BACKAXIS_BACKEND_URL` to attach to an engine you started yourself, or `BACKAXIS_PYTHON` to choose the interpreter of the strategy plugins.
 
-**Browser-only mode** (no Rust needed): start the engine and the web UI in two terminals, then open <http://127.0.0.1:5173>.
+**Browser-only mode** (no desktop window): start the engine and the web UI in two terminals, then open <http://127.0.0.1:5173>.
 
 ```bash
 npm run engine
@@ -286,34 +271,30 @@ npm run dev:web
 npm test
 ```
 
-The pytest suite checks that the engine has no look-ahead bias (future data never changes past results, and fills always happen on the bar after the signal), that commissions, slippage, stop-loss and take-profit are applied correctly, that metrics match their reference formulas, that the incremental SQLite cache only downloads missing segments, the ccxt pagination and fallback, and the API contract.
+`cargo test` checks that the engine has no look-ahead bias (future data never changes past results, and fills always happen on the bar after the signal), that commissions, slippage, stop-loss and take-profit are applied correctly, that metrics match their reference formulas, that the incremental SQLite cache only downloads missing segments, the pagination and fallback of the exchanges, and the contract of the API and the MCP server. The numbers are compared with fixtures recorded from the previous Python engine (`tests/fixtures`).
 
 ### 4. Build the Windows installer locally
-
-```bash
-npm run build:engine
-```
 
 ```bash
 npm run build
 ```
 
-The installers are written to `src-tauri/target/release/bundle/nsis/` and `src-tauri/target/release/bundle/msi/`.
+The installers are written to `target/release/bundle/nsis/` and `target/release/bundle/msi/`.
 
 ## Releasing
 
-Pushing a tag that starts with `v` triggers [`build-windows.yml`](.github/workflows/build-windows.yml). It runs the test suite on Windows, compiles the Python sidecar with PyInstaller, builds the Tauri app, and publishes **`BackAxis-Setup.exe`** (plus the `.msi` and `SHA256SUMS.txt`) to GitHub Releases.
+Pushing a tag that starts with `v` triggers [`build-windows.yml`](.github/workflows/build-windows.yml). It runs the test suite on Windows, builds the console executable and the Tauri app, and publishes **`BackAxis-Setup.exe`** (plus the `.msi` and `SHA256SUMS.txt`) to GitHub Releases.
 
 ```bash
-node scripts/set-version.mjs 0.1.0
+node scripts/set-version.mjs 0.8.0
 ```
 
 ```bash
-git commit -am "Release v0.1.0"
+git commit -am "Release v0.8.0"
 ```
 
 ```bash
-git tag v0.1.0
+git tag v0.8.0
 ```
 
 ```bash
@@ -343,7 +324,7 @@ From then on every `v*` tag publishes a signed installer, its `.sig` and `latest
 
 - **Execution timing:** the strategy reads bar *t* (close), and the order fills at bar *t+1* (open). A signal on the final bar is never executed. An open position at the end of the data is closed at the last close and labelled *End of data*.
 - **Costs:** buys fill at `price × (1 + half spread + slippage)`, sells at `price × (1 − half spread − slippage)`. Limit fills pay the maker rate, everything else the taker rate (with an optional minimum per fill). Borrow and funding accrue per bar on open notional.
-- **Engines:** the classic long-only model runs on a vectorized fast path; any advanced option switches to the event-driven simulator. Both are tested to produce identical results on the shared feature set.
+- **Engines:** the classic long-only model runs on a vectorized fast path; any advanced option switches to the event-driven simulator. Both produce the same trades and equity on the shared feature set; they measure MAE and MFE slightly differently.
 - **Stops:** levels are measured from the raw entry price and checked against each bar's low/high, starting on the entry bar. A gap through a level fills at the open. Trailing and break-even levels are updated at each close and only apply from the next bar.
 - **Stop and target in the same bar:** the order is an explicit assumption (`intrabar_policy`): *conservative* (default, stop first), *optimistic* (target first) or *lower timeframe* (the bars of a lower timeframe decide; where they are missing the conservative assumption applies and is logged). The policy and the number of ambiguous bars are reported with every result, in the execution log, the tearsheet and the exported summary.
 - **Price adjustment:** for Yahoo Finance equities, indices and futures, *Total Return* candles are adjusted for splits and dividends and *Price Return* candles for splits only. Both are cached under separate keys (`AAPL`, `AAPL#PR`). Results on individual stocks and current index members carry a survivorship-bias note.
@@ -353,8 +334,8 @@ From then on every `v*` tag publishes a signed installer, its `.sig` and `latest
 - **Walk-forward:** each fold optimizes on its training window only; the chosen parameters run on the following unseen window, and only those out-of-sample segments are stitched into the reported curve.
 - **Benchmark:** Buy & Hold is the same asset held from the first close to the last close over the same period. Alpha is the strategy's total return minus the benchmark's total return.
 - **Annualization:** by default trading days per year come from the asset class (252 equities/indices, 260 forex, 365 crypto) multiplied by the observed bars per day; an "observed" mode uses the raw bar frequency. Risk-free rate is zero.
-- **Long jobs:** optimization, walk-forward, Monte Carlo and watchlist refreshes report real progress and can be cancelled; worker processes are terminated on cancel.
-- **Desktop robustness:** SQLite runs in WAL mode with serialized writes and a busy timeout; a consistent backup is taken before any schema migration (last three kept). The shell supervises the engine (crash and hang detection, limited automatic restarts, manual *Restart engine*), keeps rotating logs in the app log folder and can export a sanitized diagnostics `.zip` from Settings.
+- **Long jobs:** optimization, walk-forward, Monte Carlo and watchlist refreshes report real progress and can be cancelled at any moment.
+- **Desktop robustness:** SQLite runs in WAL mode with serialized writes and a busy timeout; a consistent backup is taken before any schema migration (last three kept). The shell reports an engine that cannot start and offers *Restart engine*, keeps rotating logs in the app log folder and can export a sanitized diagnostics `.zip` from Settings.
 - **Data limits:** Yahoo Finance serves 15-minute bars for the last 60 days and hourly bars for the last 730 days. 4-hour equity bars are resampled from hourly data.
 
 The complete, formula-level description is in [docs/methodology.md](docs/methodology.md).
