@@ -85,6 +85,13 @@ fn sort_log(result: &mut Value) {
     log.sort_by_key(|e| e["msg"].to_string());
 }
 
+/// The cached series go from the last updated to the first, in whole seconds, so their order depends
+/// on whether two downloads fell in the same second. Checks that order, and sorts them by name.
+fn sort_series(series: &mut [Value]) {
+    assert!(series.is_sorted_by_key(|s| -s["updated_at"].as_i64().unwrap()), "{series:?}");
+    series.sort_by_key(|s| [&s["key"], &s["timeframe"]].map(Value::to_string));
+}
+
 #[test]
 fn recorded_session() {
     replay::replay("api", |path, expected, ours| {
@@ -93,6 +100,9 @@ fn recorded_session() {
             expected["json"]["version"] = backaxis_engine::VERSION.into();
         }
         for v in [&mut *expected, &mut *ours] {
+            if let ("/api/cache", Some(Value::Array(series))) = (path, v.pointer_mut("/json/series")) {
+                sort_series(series);
+            }
             hide(
                 v,
                 &[

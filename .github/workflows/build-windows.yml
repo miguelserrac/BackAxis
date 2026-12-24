@@ -83,7 +83,7 @@ jobs:
         run: python -m pip install -r crates/backaxis-server/tests/requirements.txt
 
       - name: Run engine tests
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
         env:
           BACKAXIS_PYTHON: python
 
