@@ -181,8 +181,9 @@ behaviour. Suggested fix: hash the prices without adjustment, which would change
 
 ### Numbers on every system
 
-* The tests also pass when they are compiled for Windows and run under Wine, except those of the
-  plugins, which need a Python for Windows.
+* The tests also pass when they are compiled for Windows (`x86_64-pc-windows-gnu`) and run under Wine,
+  the plugins with the Python for Windows of python.org and numpy 2.1.3 (Wine lacks a function that
+  numpy 2.5 needs).
 * Skewness and kurtosis compute their powers with one rounding (`num::pow3`, `num::pow4`). The `powf` of
   each system differs in the last digit, which is all that is left when the sum should be zero.
 
@@ -201,3 +202,20 @@ behaviour. Suggested fix: hash the prices without adjustment, which would change
   installs over the previous version.
 * The previous releases kept every candle, setting and snapshot in the same folder and database that
   this version opens; the schema version is still 4.
+* Installing this version over the published 0.7.1 (under Wine) removes the Python files, keeps the
+  database unchanged and registers the new version.
+
+## Before and after
+
+Linux, 4 cores, release builds, `scripts/measure-engine.mjs`; the installer sizes are for Windows.
+
+| | 0.7.1 (Python) | 0.8.0 (Rust) |
+| --- | --- | --- |
+| Installer (`BackAxis-Setup.exe`) | 47.5 MB | 12.2 MB |
+| Installed files | 119 MB | 36 MB |
+| Engine start-up | 1.4 s | 0.01 s |
+| Idle memory of the engine | 138 MB | 10 MB |
+| Grid search of 441 combinations | 2.2 s | 0.08 s |
+
+The 0.8.0 installer of the table was built on Linux with the GNU toolchain; the release workflow uses
+the Microsoft one, so its size will differ a little.
