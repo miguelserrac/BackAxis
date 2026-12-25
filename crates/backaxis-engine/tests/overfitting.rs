@@ -4,10 +4,16 @@
 #[macro_use]
 mod synth;
 
+use backaxis_engine::context::Context;
+use backaxis_engine::jobs::JobManager;
+use backaxis_engine::metrics;
 use backaxis_engine::optimizer::run_optimization;
-use backaxis_engine::overfitting::{deflate, deflated_sharpe, normal_cdf, normal_quantile, ReturnStats};
+use backaxis_engine::overfitting::{deflate, deflated_sharpe, normal_cdf, normal_quantile, pbo, Block, ReturnStats};
+use backaxis_engine::rng::Rng;
 use backaxis_engine::schemas::{OptimizeRequest, Request};
+use backaxis_engine::Error;
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 use synth::*;
 
 /// Optimization of a moving average cross on synthetic data.
@@ -24,7 +30,7 @@ fn optimize(extra: Value, fast: [i64; 3], slow: Option<[i64; 3]>) -> Value {
 }
 
 fn stats(sharpe: f64, bars: usize, skewness: f64, kurtosis: f64) -> ReturnStats {
-    ReturnStats { bars, sharpe: Some(sharpe), skewness, kurtosis }
+    ReturnStats { bars, sharpe: Some(sharpe), skewness, kurtosis, blocks: [Block::default(); 16] }
 }
 
 #[test]
@@ -104,4 +110,149 @@ fn deflated_sharpe_only_uses_in_sample_bars() {
     let cut = out["split"]["index"].as_u64().unwrap();
     assert_eq!(out["dsr"]["bars"], json!(cut - 1));
     approx!(out["dsr"]["sharpe"].as_f64().unwrap(), out["best"]["metrics"]["sharpe"].as_f64().unwrap());
+}
+
+// ------------------------------------------------------ probability of backtest overfitting
+
+fn noise(rng: &mut Rng, n: usize) -> Vec<f64> {
+    (0..n).map(|_| 0.02 * (rng.random() - 0.5)).collect()
+}
+
+fn of_returns(returns: &[f64]) -> ReturnStats {
+    let mut equity = vec![1.0];
+    equity.extend(returns.iter().scan(1.0, |e, r| {
+        *e *= 1.0 + r;
+        Some(*e)
+    }));
+    ReturnStats::of(&equity)
+}
+
+fn pbo_of(matrix: &[Vec<f64>], workers: usize) -> Option<(f64, f64)> {
+    let cells: Vec<ReturnStats> = matrix.iter().map(|r| of_returns(r)).collect();
+    let p = pbo(&cells.iter().collect::<Vec<_>>(), matrix[0].len(), workers).unwrap()?;
+    Some((p.probability, p.loss_probability))
+}
+
+/// The definition, step by step, on the returns themselves.
+fn direct_pbo(matrix: &[Vec<f64>]) -> (f64, f64) {
+    let size = matrix[0].len() / 16;
+    let skip = matrix[0].len() - 16 * size;
+    let (mut partitions, mut overfit, mut losses) = (0.0, 0.0, 0.0);
+    for mask in 0u32..1 << 16 {
+        if mask.count_ones() != 8 {
+            continue;
+        }
+        let sharpes = |inside: bool| -> Vec<f64> {
+            let half = |r: &Vec<f64>| -> Vec<f64> {
+                let chosen = r[skip..].iter().enumerate().filter(|(i, _)| (mask >> (i / size) & 1 == 1) == inside);
+                chosen.map(|x| *x.1).collect()
+            };
+            matrix.iter().map(|r| metrics::sharpe(&half(r), 1.0).unwrap_or(0.0)).collect()
+        };
+        let (is, oos) = (sharpes(true), sharpes(false));
+        let top = is.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let chosen = oos[is.iter().position(|x| *x == top).unwrap()];
+        let mut sorted = oos.clone();
+        sorted.sort_by(f64::total_cmp);
+        let ranks: Vec<f64> = (1..=sorted.len()).filter(|r| sorted[r - 1] == chosen).map(|r| r as f64).collect();
+        let rank = ranks.iter().sum::<f64>() / ranks.len() as f64;
+        let w = rank / (matrix.len() as f64 + 1.0);
+        partitions += 1.0;
+        overfit += f64::from(u8::from((w / (1.0 - w)).ln() <= 0.0));
+        losses += f64::from(u8::from(chosen < 0.0));
+    }
+    assert_eq!(partitions, 12_870.0);
+    (overfit / partitions, losses / partitions)
+}
+
+#[test]
+fn pbo_is_zero_when_one_combination_is_always_better() {
+    let base = noise(&mut Rng::new(3), 800);
+    let matrix: Vec<Vec<f64>> = (0..12).map(|k| base.iter().map(|r| r + 0.0005 * f64::from(k)).collect()).collect();
+    assert_eq!(pbo_of(&matrix, 2).unwrap().0, 0.0);
+}
+
+#[test]
+fn pbo_matches_a_direct_implementation() {
+    let mut rng = Rng::new(11);
+    // 170 returns: the 10 oldest are left out.
+    let mut matrix: Vec<Vec<f64>> = (0..9).map(|_| noise(&mut rng, 170)).collect();
+    matrix[2].iter_mut().for_each(|r| *r += 0.001);
+    // Ties, a combination that never trades and one that only trades in the last half.
+    matrix.push(matrix[2].clone());
+    matrix.push(vec![0.0; 170]);
+    matrix.push((0..170).map(|i| if i < 90 { 0.0 } else { matrix[0][i] }).collect());
+    let expected = direct_pbo(&matrix);
+    assert!(expected.0 > 0.0 && expected.0 < 1.0 && expected.1 > 0.0, "{expected:?}");
+    for workers in [1, 3] {
+        assert_eq!(pbo_of(&matrix, workers).unwrap(), expected);
+    }
+}
+
+#[test]
+fn pbo_of_noise_is_high() {
+    let mut rng = Rng::new(5);
+    let matrix: Vec<Vec<f64>> = (0..40).map(|_| noise(&mut rng, 640)).collect();
+    let (probability, _) = pbo_of(&matrix, 2).unwrap();
+    assert!((0.25..=0.8).contains(&probability), "{probability}");
+}
+
+#[test]
+fn pbo_needs_ten_combinations_and_160_returns() {
+    let mut rng = Rng::new(1);
+    let mut matrix = |n: usize, bars: usize| -> Vec<Vec<f64>> { (0..n).map(|_| noise(&mut rng, bars)).collect() };
+    assert!(pbo_of(&matrix(9, 400), 1).is_none());
+    assert!(pbo_of(&matrix(10, 159), 1).is_none());
+    assert!(pbo_of(&matrix(10, 160), 1).is_some());
+}
+
+#[test]
+fn pbo_reports_its_own_progress_and_stops_when_cancelled() {
+    let mut rng = Rng::new(2);
+    let cells: Vec<ReturnStats> = (0..400).map(|_| of_returns(&noise(&mut rng, 320))).collect();
+    let cells: Vec<&ReturnStats> = cells.iter().collect();
+    let jobs = JobManager::default();
+    let job = jobs.create("optimize", "a");
+    job.set_total(400);
+    job.advance(400, None);
+    let run = || Context { job: Some(job.clone()), ..Context::default() }.enter(|| pbo(&cells, 320, 1));
+    std::thread::scope(|s| {
+        let work = s.spawn(run);
+        let limit = Instant::now() + Duration::from_secs(10);
+        loop {
+            let j = job.to_json();
+            if j["message"] == "pbo" && j["done"].as_i64().unwrap() > 0 {
+                assert!(j["total"].as_i64().unwrap() < 100 && j["progress_pct"].as_f64().unwrap() <= 100.0, "{j}");
+                break;
+            }
+            assert!(Instant::now() < limit && !work.is_finished(), "no progress seen: {j}");
+            std::thread::yield_now();
+        }
+        job.cancel();
+        assert!(matches!(work.join().unwrap(), Err(Error::Cancelled { .. })));
+    });
+    // The progress of the grid is back.
+    let j = job.to_json();
+    assert_eq!((&j["done"], &j["total"], &j["message"]), (&json!(400), &json!(400), &json!("")));
+}
+
+#[test]
+fn optimization_reports_pbo() {
+    let out = optimize(json!({}), [5, 25, 5], Some([30, 80, 10]));
+    let p = &out["pbo"];
+    assert_eq!((&p["combinations"], &p["partitions"]), (&json!(30), &json!(12_870)));
+    assert_eq!(p["bars"], json!((out["bars"].as_u64().unwrap() - 1) / 16 * 16));
+    let share = |k: &str| (0.0..=1.0).contains(&p[k].as_f64().unwrap());
+    assert!(share("probability") && share("loss_probability"));
+    assert_eq!(optimize(json!({}), [5, 25, 5], None)["pbo"], Value::Null, "five combinations");
+    // Twelve combinations, but the fast average is only shorter than the slow one in six.
+    let narrow = optimize(json!({}), [10, 40, 10], Some([20, 40, 10]));
+    assert_eq!((&narrow["combinations"], &narrow["pbo"]), (&json!(12), &Value::Null));
+}
+
+#[test]
+fn pbo_only_uses_in_sample_bars() {
+    let out = optimize(json!({"oos_mode": "ratio", "oos_ratio": 0.3}), [5, 25, 5], Some([30, 80, 10]));
+    let cut = out["split"]["index"].as_u64().unwrap();
+    assert_eq!(out["pbo"]["bars"], json!((cut - 1) / 16 * 16));
 }

@@ -190,6 +190,13 @@ pub fn optimization_warnings(valid: &[&Value], metric: &str, result: &Value) -> 
             result["dsr"]["trials"]
         ));
     }
+    if let Some(p) = result["pbo"]["probability"].as_f64().filter(|p| *p > 0.2) {
+        out.push(format!(
+            "Probability of backtest overfitting of {:.0}%: the best in-sample combination often falls in the worse \
+             half out of sample (20% or less would be reassuring).",
+            100.0 * p
+        ));
+    }
     for name in ["x", "y"] {
         let axis = &result[name];
         let values = rows(&axis["values"]);

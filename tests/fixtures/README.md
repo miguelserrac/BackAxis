@@ -41,4 +41,4 @@ against reference values.
 
 | Release | Files | Added |
 | --- | --- | --- |
-| 0.9.0 | `optimize`, `server/api`, `server/mcp` | `dsr`, and the warning of a low deflated Sharpe ratio |
+| 0.9.0 | `optimize`, `server/api`, `server/mcp` | `dsr`, `pbo`, and the warnings of a low deflated Sharpe ratio and of a high probability of overfitting |

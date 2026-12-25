@@ -4,6 +4,7 @@ import type { DictionarySkill } from "./en";
 export const esSkill: DictionarySkill = {
   skill: {
     title: "¿Habilidad o suerte?",
+    computing: "Midiendo el sobreajuste",
     dsr: "Sharpe deflactado",
     dsrHint: "Probabilidad de que el Sharpe real de la mejor combinación supere al mejor que daría la pura suerte tras tantos intentos. A partir del 95 % resulta convincente.",
     dsrNone: "Necesita al menos 2 combinaciones con Sharpe y 30 velas.",
@@ -16,5 +17,11 @@ export const esSkill: DictionarySkill = {
     trackHint: "Velas necesarias para confiar al 95 % en que el Sharpe supera a la suerte. La prueba ha usado {n} velas.",
     trackNever: "El Sharpe no supera a la suerte: ningún historial bastaría.",
     trackValue: "{bars} velas · {years} años",
+    pbo: "Probabilidad de sobreajuste",
+    pboHint: "PBO: entre {n} formas de partir el historial en dos mitades, con qué frecuencia la mejor combinación de una mitad queda en la peor mitad de la clasificación de la otra. Hasta el 20 % tranquiliza; por encima del 50 % es peor que elegir al azar.",
+    pboNone: "Necesita al menos 10 combinaciones válidas y 160 velas.",
+    loss: "Pierde fuera de muestra",
+    lossHint: "Con qué frecuencia la mejor combinación de una mitad tiene un Sharpe negativo en la otra.",
+    compared: "Combinaciones comparadas",
   },
 };

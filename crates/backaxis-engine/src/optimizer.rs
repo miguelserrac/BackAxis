@@ -18,7 +18,7 @@ use crate::jobs;
 use crate::logbook::RunLog;
 use crate::metrics::{metric, Metrics};
 use crate::num::py_round;
-use crate::overfitting::{deflate, ReturnStats};
+use crate::overfitting::{deflate, pbo, ReturnStats};
 use crate::schemas::{GridAxis, OptimizeRequest};
 use crate::strategies::{Params, Strategy, StrategyCtx};
 use crate::{calendar, tr};
@@ -75,6 +75,11 @@ fn cell_metrics(m: &Metrics) -> Metrics {
     CELL_METRICS.iter().map(|k| (k.to_string(), m.get(*k).cloned().unwrap_or(Value::Null))).collect()
 }
 
+fn worker_count(max: Option<usize>) -> usize {
+    let cores = std::thread::available_parallelism().map_or(2, usize::from);
+    max.filter(|w| *w > 0).unwrap_or_else(|| (cores - 1).clamp(1, 8))
+}
+
 impl Grid<'_> {
     fn evaluate(&self, params: &Params) -> Result<Cell> {
         let invalid = Cell { params: params.clone(), metrics: None, oos: None, returns: None };
@@ -98,8 +103,7 @@ impl Grid<'_> {
 
     /// Evaluates every combination, in order, and returns a description of the mode used.
     pub fn run(&self, combos: &[Params], max_workers: Option<usize>) -> Result<(Vec<Cell>, String)> {
-        let cores = std::thread::available_parallelism().map_or(2, usize::from);
-        let workers = max_workers.filter(|w| *w > 0).unwrap_or_else(|| (cores - 1).clamp(1, 8));
+        let workers = worker_count(max_workers);
         let ctx = Context::current();
         let one = |p: &Params| {
             jobs::checkpoint()?;
@@ -220,18 +224,20 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
         stats: true,
     };
     let (cells, mode) = grid.run(&axes.combos(&prep.params), max_workers)?;
-    let elapsed = t0.elapsed().as_secs_f64();
+    let seconds = t0.elapsed().as_secs_f64();
     log.success(tr!(
         "Evaluated {total} combinations in {seconds}s ({mode})",
         total = total,
-        seconds = num(elapsed, 2),
+        seconds = num(seconds, 2),
         mode = mode
     ));
 
     let ranking = ranking_metric(&req.metric);
     let best = best_cell(&cells, ranking);
-    let sharpes: Vec<f64> = cells.iter().filter_map(|c| c.returns.as_ref()?.sharpe).collect();
+    let stats: Vec<&ReturnStats> = cells.iter().filter_map(|c| c.returns.as_ref()).collect();
+    let sharpes: Vec<f64> = stats.iter().filter_map(|s| s.sharpe).collect();
     let dsr = best.and_then(|c| deflate(c.returns.as_ref()?, &sharpes));
+    let pbo = pbo(&stats, cut.unwrap_or(ts.len()) - 1, worker_count(max_workers))?;
     let describe = |c: &Cell| {
         let mut out = Map::new();
         out.insert("x".into(), c.params[axes.x.0].clone());
@@ -254,8 +260,9 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
         "cells": cells.iter().map(describe).collect::<Vec<_>>(),
         "best": best.map(describe),
         "dsr": dsr.map(|d| d.to_json(prep.ppy)),
+        "pbo": pbo.map(|p| p.to_json()),
         "base_params": prep.params,
-        "elapsed_ms": elapsed * 1000.0,
+        "elapsed_ms": t0.elapsed().as_secs_f64() * 1000.0,
         "combinations": total,
         "mode": mode,
         "split": cut.map(|c| json!({"index": c, "time": ts[c]})),

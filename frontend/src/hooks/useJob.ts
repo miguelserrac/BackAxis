@@ -8,9 +8,11 @@ export interface JobState {
   progress: number | null; // 0–100 when the engine reports a total
   done: number;
   total: number;
+  /** Phase reported by the engine, if any. */
+  message: string;
 }
 
-const IDLE: JobState = { running: false, cancelling: false, progress: null, done: 0, total: 0 };
+const IDLE: JobState = { running: false, cancelling: false, progress: null, done: 0, total: 0, message: "" };
 
 /**
  * Runs a long engine request as a cancellable job: generates the job id, polls
@@ -43,6 +45,7 @@ export function useJob() {
             progress: j.progress_pct,
             done: j.done,
             total: j.total,
+            message: j.message,
             cancelling: s.cancelling || j.status === "cancelling",
           }));
         })

@@ -79,6 +79,16 @@ impl Job {
         }
     }
 
+    /// Replaces the progress and returns the one it had.
+    fn swap_progress(&self, done: i64, total: i64, message: String) -> (i64, i64, String) {
+        let mut s = lock(&self.state);
+        (
+            std::mem::replace(&mut s.done, done),
+            std::mem::replace(&mut s.total, total),
+            std::mem::replace(&mut s.message, message),
+        )
+    }
+
     pub fn status(&self) -> &'static str {
         lock(&self.state).status
     }
@@ -132,6 +142,17 @@ pub fn add_total(extra: usize) {
     if let Some(job) = context::job() {
         job.add_total(extra);
     }
+}
+
+/// Runs `f` as a phase with its own progress. The job then shows the progress it had before.
+pub fn phase<T>(total: usize, message: &str, f: impl FnOnce() -> T) -> T {
+    let job = context::job();
+    let before = job.as_ref().map(|j| j.swap_progress(0, total as i64, message.into()));
+    let out = f();
+    if let (Some(job), Some((done, total, message))) = (job, before) {
+        job.swap_progress(done, total, message);
+    }
+    out
 }
 
 pub struct JobManager {

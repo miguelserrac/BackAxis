@@ -25,7 +25,9 @@ export function JobProgress({ job, onCancel, className }: { job: JobState; onCan
           {job.cancelling
             ? t("robust.jobs.cancelling")
             : job.total > 0
-              ? `${t("robust.jobs.progress", { done: fmt.int(job.done), total: fmt.int(job.total) })}${pct !== null ? ` · ${fmt.num(pct, 0)}%` : ""}`
+              ? job.message === "pbo"
+                ? `${t("skill.computing")}${pct !== null ? ` · ${fmt.num(pct, 0)}%` : ""}`
+                : `${t("robust.jobs.progress", { done: fmt.int(job.done), total: fmt.int(job.total) })}${pct !== null ? ` · ${fmt.num(pct, 0)}%` : ""}`
               : "…"}
         </span>
         <Button size="sm" variant="secondary" icon={<Square className="h-3 w-3" fill="currentColor" />} disabled={job.cancelling} onClick={onCancel}>

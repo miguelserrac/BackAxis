@@ -713,6 +713,7 @@ impl McpService {
             "base_params": result["base_params"],
             "top": top.collect::<Vec<_>>(),
             "dsr": result["dsr"],
+            "pbo": result["pbo"],
             "warnings": optimization_warnings(&valid, &metric, &result),
             "elapsed_ms": result["elapsed_ms"],
         }))

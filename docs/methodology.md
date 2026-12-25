@@ -268,6 +268,32 @@ MinTRL   = 1 + (1 − g3·SR + ((g4−1)/4)·SR²) · (Φ⁻¹(0.95) / (SR − S
 not: counting them all as separate trials makes the DSR stricter than it should be.
 It does not correct for biases of the data itself (see section 7).
 
+### 4.6 Probability of backtest overfitting (PBO)
+
+Combinatorially symmetric cross-validation (Bailey, Borwein, López de Prado and Zhu,
+2017) asks whether the best combination in one part of the history is still good in the
+rest:
+
+1. The bar returns are cut into `S = 16` equal contiguous blocks. The oldest returns that
+   do not fill them are left out. With a split only in-sample bars are used.
+2. For each of the 12,870 ways of choosing 8 blocks as in sample (the other 8 are out of
+   sample), the combination with the best in-sample Sharpe ratio is chosen.
+3. Its out-of-sample rank `r` among the `N` combinations (1 = worst, `N` = best, ties
+   averaged) gives `ω = r / (N + 1)` and `λ = ln(ω / (1 − ω))`.
+
+```
+PBO  = share of the partitions with λ ≤ 0
+loss = share of the partitions where the chosen combination has a negative Sharpe ratio
+```
+
+A combination without variation in a half counts as a Sharpe ratio of 0. The PBO is not
+reported with fewer than 10 valid combinations or 160 returns.
+
+**Limits.** The PBO judges the choice within this grid, not the strategy: when every
+combination is equally good, or equally bad, the choice adds nothing and the PBO is near
+50 %. Both halves mix periods, so it does not replace a test on later data. Trades that
+cross the limit of a block are split between both sides.
+
 ---
 
 ## 5. Portfolio currency conversion

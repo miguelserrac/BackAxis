@@ -2,6 +2,7 @@
 export const enSkill = {
   skill: {
     title: "Skill or luck?",
+    computing: "Measuring overfitting",
     dsr: "Deflated Sharpe",
     dsrHint: "Probability that the true Sharpe ratio of the best combination is above the best one that luck alone would produce after so many trials. 95% or more is convincing.",
     dsrNone: "Needs at least 2 combinations with a Sharpe ratio and 30 bars.",
@@ -14,5 +15,11 @@ export const enSkill = {
     trackHint: "Bars needed for 95% confidence that the Sharpe ratio beats luck. The test used {n} bars.",
     trackNever: "The Sharpe ratio does not beat luck: no history would be enough.",
     trackValue: "{bars} bars · {years} y",
+    pbo: "Overfitting probability",
+    pboHint: "PBO: in {n} ways of splitting the history in two halves, how often the best combination of one half falls in the worse half of the ranking in the other. 20% or less is reassuring; above 50% the choice is worse than picking at random.",
+    pboNone: "Needs at least 10 valid combinations and 160 bars.",
+    loss: "Loses out of sample",
+    lossHint: "How often the best combination of one half has a negative Sharpe ratio in the other.",
+    compared: "Combinations compared",
   },
 };

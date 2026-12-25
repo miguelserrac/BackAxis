@@ -411,6 +411,15 @@ export interface DeflatedSharpe {
   min_track_record_years: number | null;
 }
 
+/** Probability of backtest overfitting (CSCV) of a grid. */
+export interface OverfittingProbability {
+  probability: number;
+  loss_probability: number;
+  combinations: number;
+  bars: number;
+  partitions: number;
+}
+
 export interface OptimizeResult {
   x: { key: string; values: number[] };
   y: { key: string; values: number[] } | null;
@@ -418,6 +427,7 @@ export interface OptimizeResult {
   cells: OptimizeCell[];
   best: OptimizeCell | null;
   dsr: DeflatedSharpe | null;
+  pbo: OverfittingProbability | null;
   base_params: Record<string, ParamValue>;
   elapsed_ms: number;
   combinations: number;
