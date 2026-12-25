@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "backaxis"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "backaxis-server",
  "chrono",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "backaxis-engine"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "backaxis-server"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "axum",
  "backaxis-engine",

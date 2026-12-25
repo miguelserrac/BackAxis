@@ -38,6 +38,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 - **Smart defaults:** automatic asset-class detection (equity/ETF, index, forex, crypto) sets the annualization factor (252 vs 365 days), typical costs, currency and price precision. Six one-click professional profiles (conservative swing, balanced quant, aggressive momentum, crypto spot, crypto perpetuals, intraday), plus your own.
 - **Eleven built-in strategies:** SMA/EMA crossover, RSI reversion, Bollinger, MACD, Donchian, Turtle (Donchian + EMA + ATR), Keltner, SuperTrend, Stochastic RSI, anchored VWAP reversion and Dual Momentum. Also a **no-code Strategy Builder** (AND/OR rule groups, JSON import/export) and validated **Python strategy plugins** (they need Python 3 with pandas and numpy on your computer; everything else works without it).
 - **Validation suite:** in-sample/out-of-sample split, walk-forward analysis (rolling or anchored, stitched OOS curve, walk-forward efficiency), plateau-robustness heatmaps, Monte Carlo (trade bootstrap/permutation, block bootstrap of returns) with fan charts and risk-of-ruin, and an overfitting guard.
+- **Skill or luck?** The optimizer reports the **Deflated Sharpe Ratio** and the **Probability of Backtest Overfitting** (CSCV), and a **trial counter** remembers every combination tried for each symbol, timeframe and strategy. The **Robustness** tab adds the sensitivity to costs, the behaviour in past market crashes and a plain-language report of seven tests, where a test that did not run never counts as passed. Formulas, limits and thresholds are in [`docs/methodology.md`](docs/methodology.md).
 - **Tearsheet analytics:** monthly/annual returns matrix, MAE/MFE scatter, return distributions in % and R, weekday/hour/volatility-regime breakdowns, rolling Sharpe, beta and correlation against any benchmark, plus Omega, Ulcer, recovery factor, SQN, VaR/CVaR, payoff, streaks, skewness, kurtosis and Kelly %.
 - **Portfolio backtester:** multi-asset baskets with manual, equal or inverse-volatility weights, calendar or drift rebalancing, correlation matrix and risk/return contribution.
 - **Editorial workspace:** a compact ribbon, collapsible parameter panel, a flat metrics band, synchronized candlestick / oscillator / equity / drawdown panes, a virtualized trade log, a console and keyboard shortcuts. Monochrome by default, with light and dark themes.
@@ -45,7 +46,7 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 - **Fluid motion:** staggered result choreography, count-up KPIs, shared sliding indicators on navigation, tabs and selectors, and spring-based panels, all GPU-friendly (`transform`/`opacity`) and respecting the OS "reduce motion" setting.
 - **Strategy lab:** compare up to 12 strategies or assets side by side, and run multi-core **grid-search optimization** with an interactive Sharpe/return **heatmap**.
 - **Workspace that adapts to you:** resizable panels, chart full-screen, layout presets, Candles/Heikin-Ashi/Line/Area, Linear/Log/% scales, on-the-fly studies and oscillator panes, trade lines with SL/TP levels, configurable trade-log columns, density, currency/date/decimal formats, rebindable shortcuts, experiment snapshots with tags and notes, watchlists, HTML/PDF tearsheet export and full backup/restore.
-- **Multi-window, multi-monitor.** Open independent workspaces (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), each with its own ticker, strategy, results and view, so you can study `BTC/USDT` on one screen and optimize `SPY` on another. Pop out the chart, trade log, metrics, tearsheet, MAE/MFE, Monte Carlo, Compare, Optimize, Portfolio or Builder into their own windows, pin them *always on top* and dock them back with one click. Pop-outs follow their workspace live (runs, parameters, loading state), and clicking a trade in a popped-out trade log zooms the chart wherever it is. Language, theme, accent, density, formats, watchlists and cache changes sync across every window, and window positions are restored only onto monitors that are still connected.
+- **Multi-window, multi-monitor.** Open independent workspaces (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), each with its own ticker, strategy, results and view, so you can study `BTC/USDT` on one screen and optimize `SPY` on another. Pop out the chart, trade log, metrics, tearsheet, MAE/MFE, Monte Carlo, Robustness, Compare, Optimize, Portfolio or Builder into their own windows, pin them *always on top* and dock them back with one click. Pop-outs follow their workspace live (runs, parameters, loading state), and clicking a trade in a popped-out trade log zooms the chart wherever it is. Language, theme, accent, density, formats, watchlists and cache changes sync across every window, and window positions are restored only onto monitors that are still connected.
 - **Daily-use tools.** A **Signal Scanner** evaluates one or more strategies on the last closed bar of every asset in a watchlist (long/short entry, exit, trend regime, cache or network source) and opens any row in Backtest or a new window. A local **Paper Trading** journal tracks simulated positions (no broker, no real money) with slippage drift, live drift against the backtest, an equity curve and CSV export. Optional **desktop notifications** and **Discord / Telegram webhooks** report long runs, circuit breakers, engine failures and new signals.
 - **Reproducible results.** Every result carries a deterministic `data_hash` of the exact candles used, the app/engine version, the intrabar policy, costs and the Monte Carlo seed (fixed or random, always reported). Snapshots warn when the cached history no longer matches the data they were captured with.
 - **Works offline from the first launch.** A bundled, clearly labelled **synthetic demo dataset** (`DEMO:INDEX`, `DEMO:CRYPTO`) and a three-step getting-started guide ("Load sample & run") paint charts and KPIs without any data provider.
@@ -56,9 +57,9 @@ A native desktop workspace to design, test, compare and optimize trading strateg
 
 | Module | What it does |
 | --- | --- |
-| **Backtest** | The main flow: KPIs, candles with buy/sell markers and indicator overlays, equity vs Buy & Hold, drawdown, oscillator pane, trade log, detailed metrics, strategy-vs-benchmark table and execution log. |
+| **Backtest** | The main flow: KPIs, candles with buy/sell markers and indicator overlays, equity vs Buy & Hold, drawdown, oscillator pane, trade log, detailed metrics, strategy-vs-benchmark table, robustness report (with cost sensitivity and crisis periods) and execution log. |
 | **Compare** | Run several strategies and/or assets in parallel and overlay their growth-of-100 curves (linear or log scale), with the best value in each metric column highlighted. |
-| **Optimize** | 1D or 2D grid search on all CPU cores (raw or plateau heatmap, IS/OOS ranking) and walk-forward analysis with walk-forward efficiency. Click a cell to apply its parameters and open the full backtest. |
+| **Optimize** | 1D or 2D grid search on all CPU cores (raw or plateau heatmap, IS/OOS ranking) with Deflated Sharpe Ratio, probability of overfitting and trial counter, and walk-forward analysis with walk-forward efficiency. Click a cell to apply its parameters and open the full backtest. |
 | **Portfolio** | Multi-asset backtests with weighting schemes, rebalancing rules, correlation matrix and contribution analysis. |
 | **Strategy Builder** | Visual AND/OR rule editor for long/short entries and exits, JSON import/export, and Python strategy plugins from the user strategies folder. |
 | **Scanner** | Current signal of up to six strategies on the last closed bar of each asset in a watchlist or quick list: sortable, filterable, with one-click Backtest, new window or Paper Trading. |
@@ -140,7 +141,7 @@ npx -y @modelcontextprotocol/inspector --cli http://127.0.0.1:8765/mcp --transpo
 | `run_backtest` | Full KPIs, IS/OOS metrics, validation warnings and a trade summary, with costs, direction, sizing, SL/TP/trailing and presets. |
 | `get_trade_log` | Paginated trades of a run, filterable by wins, losses, long or short. |
 | `compare_strategies` | Ranked table of strategies / parameter sets on one asset, or one strategy across assets (max 8 runs). |
-| `optimize_parameters` | Bounded grid search (max 400 combinations) ranked in-sample with out-of-sample checks and overfitting warnings. |
+| `optimize_parameters` | Bounded grid search (max 400 combinations) ranked in-sample with out-of-sample checks, Deflated Sharpe Ratio, probability of backtest overfitting and warnings. |
 | `run_signal_scanner` | Current signal of one or more strategies on the last closed bar of several assets. |
 | `run_walk_forward` · `run_monte_carlo` · `run_portfolio_backtest` | Walk-forward efficiency (max 10 folds), Monte Carlo risk of ruin (max 2000 paths) and multi-asset portfolios (max 10 assets). |
 
@@ -182,7 +183,7 @@ flowchart LR
 
 - **`src-tauri/`**: the desktop shell. It reserves a free localhost port (or the fixed MCP port from `mcp.json` while the MCP server is enabled), runs the engine inside its own process with the per-user data directory, and exposes the engine URL (`get_backend_info`) and a native "Save as…" dialog to the UI.
 - **Windows (`src-tauri/src/windows.rs`)**: `main` and `workspace-*` are full workspaces; `panel-*` are pop-outs of one panel. Every window talks to the same engine, so opening windows never starts another engine or another SQLite connection pool. Closing a pop-out docks it back; closing a workspace closes its pop-outs; closing the **last** workspace (or *Quit*) closes everything and stops the engine. Geometry and *always on top* are remembered per window type in `windows.json` and validated against the connected monitors before they are restored. In the UI, windows talk over a `BroadcastChannel` (full results, in-process) with Tauri events as a fallback that only carries references; a pop-out can then fetch the run from the engine's recent-runs cache (`GET /api/runs/{ref}`).
-- **`crates/backaxis-engine/`**: the quantitative engine, without I/O: indicators, strategies, simulator, metrics, optimizer, walk-forward, Monte Carlo and portfolios. Heavy jobs use every core with `rayon`, and their results do not depend on the number of threads.
+- **`crates/backaxis-engine/`**: the quantitative engine, without I/O: indicators, strategies, simulator, metrics, optimizer, overfitting tests, walk-forward, Monte Carlo and portfolios. Heavy jobs use every core with `rayon`, and their results do not depend on the number of threads.
 - **`crates/backaxis-server/`**: market data, SQLite storage, the local HTTP API (`axum`) and the MCP server (`rmcp`). It also builds `backaxis-engine`, the console executable for MCP clients over stdio.
 - **`frontend/`**: the workspace UI. Charts are imperatively managed (no React re-render on crosshair moves), long trade logs are virtualized with `@tanstack/react-virtual`, state lives in selector-based Zustand stores to avoid unnecessary renders, translations live in typed dictionaries (`frontend/src/i18n/en.ts`, `es.ts`; a missing Spanish key is a compile error), and accent colors are CSS variables derived at runtime (`frontend/src/lib/appearance.ts`). Animations use `motion` (Framer Motion).
 
@@ -193,7 +194,7 @@ BackAxis/
 ├── crates/
 │   ├── backaxis-engine/      quantitative engine (pure logic)
 │   │   ├── src/engine/       simulator (orders, exits, costs, sizing, breakers)
-│   │   ├── src/              indicators, strategies, metrics, optimizer, walk-forward, Monte Carlo, portfolio, scanner…
+│   │   ├── src/              indicators, strategies, metrics, optimizer, overfitting, walk-forward, Monte Carlo, portfolio, scanner…
 │   │   └── tests/            unit, golden and parity tests
 │   └── backaxis-server/      local services and the backaxis-engine console executable
 │       ├── src/data/         Yahoo Finance, exchanges, CSV and the incremental cache service
@@ -286,15 +287,15 @@ The installers are written to `target/release/bundle/nsis/` and `target/release/
 Pushing a tag that starts with `v` triggers [`build-windows.yml`](.github/workflows/build-windows.yml). It runs the test suite on Windows, builds the console executable and the Tauri app, and publishes **`BackAxis-Setup.exe`** (plus the `.msi` and `SHA256SUMS.txt`) to GitHub Releases.
 
 ```bash
-node scripts/set-version.mjs 0.8.0
+node scripts/set-version.mjs 0.9.0
 ```
 
 ```bash
-git commit -am "Release v0.8.0"
+git commit -am "Release v0.9.0"
 ```
 
 ```bash
-git tag v0.8.0
+git tag v0.9.0
 ```
 
 ```bash

@@ -5,6 +5,26 @@ All notable changes to BackAxis are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-25
+
+Is it skill or luck? This version measures how much of a result can come from trying many combinations.
+
+### Added
+- **Deflated Sharpe Ratio** (Optimize): the probability that the Sharpe ratio of the best combination beats the best one that luck alone would give after that many trials, with the length of history it needs to be convincing.
+- **Probability of Backtest Overfitting** (Optimize): how often the best combination of one half of the history falls in the worse half of the ranking in the other, over the 12,870 splits of the CSCV method, and how often it loses money there.
+- **Trial counter**: every distinct combination tried by symbol, timeframe and strategy, in the optimizer or by hand, is stored and hardens the Deflated Sharpe Ratio. Repeating one does not count, and the counter can be reset. It does not know about tests made before this version.
+- **Robustness** tab, which also opens in its own window:
+  - **Robustness report**: seven tests (trades, out-of-sample Sharpe ratio, walk-forward efficiency, Deflated Sharpe Ratio, probability of overfitting, doubled costs and risk of ruin) with one plain sentence each. A test that did not run with the current strategy, parameters, costs and data is shown as *Not run*, and a button runs what is missing. There is no overall score.
+  - **Sensitivity to costs**: the backtest with commission, spread and slippage multiplied by 0, 1, 2, 3 and 5, and the multiplier at which it stops making money.
+  - **Crisis periods**: strategy and buy & hold in four market crashes, and two more for crypto, when the backtest covers them completely.
+- The robustness report, the sensitivity to costs and the crisis periods are part of the HTML/PDF tearsheet.
+- The MCP tool `optimize_parameters` returns `dsr` and `pbo`, with a warning when they are not convincing.
+- `docs/methodology.md` describes the formulas, limits and thresholds.
+
+### Changed
+- The database moves to schema version 5, with the usual copy before the migration. Backups include the trial counter.
+- Results carry a `run_key`: a fingerprint of the strategy, parameters, settings, costs and data behind them.
+
 ## [0.8.0] - 2026-12-25
 
 ### Changed

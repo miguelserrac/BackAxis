@@ -1,7 +1,7 @@
 {
   "name": "backaxis",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "BackAxis: visual backtesting and quantitative analysis desktop suite",
   "author": "Miguel Serra Cortés <miseco.usa@gmail.com>",
   "license": "MIT",
