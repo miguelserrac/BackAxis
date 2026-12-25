@@ -8,6 +8,7 @@ pub mod backtest;
 pub mod builder;
 pub mod calendar;
 pub mod context;
+pub mod crises;
 pub mod engine;
 pub mod error;
 pub mod frame;

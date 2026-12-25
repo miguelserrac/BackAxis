@@ -29,6 +29,15 @@ export const enSkill = {
     loss: "Loses out of sample",
     lossHint: "How often the best combination of one half has a negative Sharpe ratio in the other.",
   },
+  crises: {
+    title: "Crisis periods",
+    hint: "The curves of this backtest cut to each period. Only the ones it covers completely are shown.",
+    none: "This backtest does not cover any of the periods completely. Start it earlier to see how the strategy would have done.",
+    demo: "The demo data are synthetic and did not live through any real crisis.",
+    better: "It did better than buy & hold in {n} of {total}.",
+    names: { dotcom: "Dot-com crash", financial: "Financial crisis", covid: "COVID-19 crash", rates: "2022 rate hikes", crypto2018: "Crypto winter of 2018", crypto2022: "Crypto winter of 2022" },
+    cols: { period: "Period", strategy: "Strategy", strategyDd: "Its drawdown", bh: "Buy & Hold", bhDd: "Its drawdown" },
+  },
   costs: {
     title: "Sensitivity to costs",
     hint: "The same backtest with commission, spread and slippage multiplied by each number.",

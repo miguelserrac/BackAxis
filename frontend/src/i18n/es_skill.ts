@@ -31,6 +31,15 @@ export const esSkill: DictionarySkill = {
     loss: "Pierde fuera de muestra",
     lossHint: "Con qué frecuencia la mejor combinación de una mitad tiene un Sharpe negativo en la otra.",
   },
+  crises: {
+    title: "Periodos de crisis",
+    hint: "Las curvas de este backtest recortadas a cada periodo. Solo se muestran los que cubre por completo.",
+    none: "Este backtest no cubre ninguno de los periodos por completo. Empiézalo antes para ver cómo le habría ido a la estrategia.",
+    demo: "Los datos de demostración son sintéticos y no vivieron ninguna crisis real.",
+    better: "Lo hizo mejor que Buy & Hold en {n} de {total}.",
+    names: { dotcom: "Burbuja puntocom", financial: "Crisis financiera", covid: "Caída de la COVID-19", rates: "Subida de tipos de 2022", crypto2018: "Criptoinvierno de 2018", crypto2022: "Criptoinvierno de 2022" },
+    cols: { period: "Periodo", strategy: "Estrategia", strategyDd: "Su drawdown", bh: "Buy & Hold", bhDd: "Su drawdown" },
+  },
   costs: {
     title: "Sensibilidad a costes",
     hint: "El mismo backtest con la comisión, el spread y el slippage multiplicados por cada número.",

@@ -330,6 +330,7 @@ export interface BacktestResult {
   annualization: { periods_per_year: number; mode: string };
   engine: "events" | "vectorized";
   analytics: Analytics;
+  crises?: CrisisResult[];
   split: SplitResult | null;
   warnings: GuardWarning[];
   events: { index: number; time: number; kind: string }[];
@@ -412,6 +413,15 @@ export interface DeflatedSharpe {
   /** Null when the Sharpe ratio is not above the one expected from luck. */
   min_track_record_bars: number | null;
   min_track_record_years: number | null;
+}
+
+/** Strategy and buy & hold in a market crash that the backtest covers completely. */
+export interface CrisisResult {
+  id: "dotcom" | "financial" | "covid" | "rates" | "crypto2018" | "crypto2022";
+  start: string;
+  end: string;
+  strategy: { return_pct: number | null; max_drawdown_pct: number | null };
+  benchmark: { return_pct: number | null; max_drawdown_pct: number | null };
 }
 
 export interface CostSensitivityResult {

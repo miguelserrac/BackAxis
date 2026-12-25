@@ -5,6 +5,8 @@
 mod synth;
 
 use backaxis_engine::backtest::run_backtest;
+use backaxis_engine::calendar::DAY;
+use backaxis_engine::crises::crises;
 use backaxis_engine::jobs::JobManager;
 use backaxis_engine::schemas::{BacktestRequest, Request};
 use backaxis_engine::sensitivity::{cost_sensitivity, MULTIPLIERS};
@@ -118,4 +120,75 @@ fn the_run_key_changes_with_strategy_parameters_data_and_costs() {
     ] {
         assert_ne!(key(&backtest(other.clone())), base, "{other}");
     }
+}
+
+// -------------------------------------------------------------- crisis periods
+
+fn ids(list: &[Value]) -> Vec<&str> {
+    list.iter().map(|c| c["id"].as_str().unwrap()).collect()
+}
+
+/// Crises of flat curves on the given bars.
+fn covered(times: &[i64], bar: i64, crypto: bool) -> Vec<Value> {
+    let flat = vec![1.0; times.len()];
+    crises(times, bar, &flat, &flat, crypto)
+}
+
+#[test]
+fn crises_need_to_be_covered_completely() {
+    let all = days("1999-01-01", 9200);
+    assert_eq!(ids(&covered(&all, DAY, false)), ["dotcom", "financial", "covid", "rates"]);
+    let crypto = ["dotcom", "financial", "covid", "rates", "crypto2018", "crypto2022"];
+    assert_eq!(ids(&covered(&all, DAY, true)), crypto);
+    let between =
+        |a: &str, b: &str| -> Vec<i64> { all.iter().copied().filter(|t| (ts(a)..=ts(b)).contains(t)).collect() };
+    assert_eq!(ids(&covered(&between("2020-02-19", "2020-03-23"), DAY, false)), ["covid"]);
+    assert!(covered(&between("2020-02-20", "2020-03-23"), DAY, false).is_empty());
+    assert!(covered(&between("2020-02-19", "2020-03-22"), DAY, false).is_empty());
+    assert!(covered(&[], DAY, true).is_empty());
+    // Hourly bars that end on the last day, and the weekly bar that contains it.
+    let hourly: Vec<i64> = (0..=33 * 24 + 15).map(|h| ts("2020-02-19") + h * 3600).collect();
+    assert_eq!(ids(&covered(&hourly, 3600, false)), ["covid"]);
+    let weekly = |n: i64| -> Vec<i64> { (0..n).map(|w| ts("2020-01-06") + w * 7 * DAY).collect() };
+    assert_eq!(ids(&covered(&weekly(12), 7 * DAY, false)), ["covid"], "the last week starts on 2020-03-23");
+    assert!(covered(&weekly(11), 7 * DAY, false).is_empty());
+}
+
+#[test]
+fn crises_cut_the_curves_from_the_close_of_the_first_day() {
+    let times = days("2020-02-01", 90);
+    let at = |d: &str| times.iter().position(|t| *t == ts(d)).unwrap();
+    let mut equity = vec![100.0; 90];
+    let mut benchmark = vec![100.0; 90];
+    // Outside the period nothing counts.
+    equity[at("2020-02-10")] = 500.0;
+    equity[at("2020-03-24")] = 1.0;
+    equity[at("2020-02-19")] = 200.0;
+    for i in at("2020-02-20")..=at("2020-03-23") {
+        equity[i] = 180.0;
+        benchmark[i] = 60.0;
+    }
+    equity[at("2020-03-01")] = 150.0;
+    equity[at("2020-03-10")] = 220.0;
+    benchmark[at("2020-03-23")] = 70.0;
+    let out = &crises(&times, DAY, &equity, &benchmark, false)[0];
+    approx!(out["strategy"]["return_pct"].as_f64().unwrap(), -10.0);
+    approx!(out["strategy"]["max_drawdown_pct"].as_f64().unwrap(), -25.0);
+    approx!(out["benchmark"]["return_pct"].as_f64().unwrap(), -30.0);
+    approx!(out["benchmark"]["max_drawdown_pct"].as_f64().unwrap(), -40.0);
+    assert_eq!((&out["start"], &out["end"]), (&json!("2020-02-19"), &json!("2020-03-23")));
+}
+
+#[test]
+fn backtests_report_the_crises_of_their_asset() {
+    let of = |extra: Value| backtest(extra)["crises"].as_array().unwrap().clone();
+    // The synthetic market goes from 2015-01-01 to 2023-03-19.
+    assert_eq!(ids(&of(json!({}))), ["covid", "rates"]);
+    assert_eq!(ids(&of(json!({"symbol": "BTC-USD"}))), ["covid", "rates", "crypto2018", "crypto2022"]);
+    assert!(of(json!({"symbol": "DEMO:INDEX"})).is_empty());
+    let out = backtest(json!({}));
+    let index = |d: &str| out["candles"]["t"].as_array().unwrap().iter().position(|t| *t == ts(d)).unwrap();
+    let value = |d: &str| out["benchmark"][index(d)].as_f64().unwrap();
+    let expected = (value("2020-03-23") / value("2020-02-19") - 1.0) * 100.0;
+    assert!((out["crises"][0]["benchmark"]["return_pct"].as_f64().unwrap() - expected).abs() < 0.01);
 }

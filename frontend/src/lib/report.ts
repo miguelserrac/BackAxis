@@ -6,6 +6,7 @@
 import { i18n } from "../i18n";
 import { assumptionRows, noteTexts } from "./assumptions";
 import { resolveAccent, useAppearance } from "./appearance";
+import { crisisDates, crisisSummary } from "./crises";
 import { fmt } from "./format";
 import type { BacktestResult } from "./types";
 
@@ -47,6 +48,19 @@ function lineChart(series: { values: number[]; color: string; dash?: boolean; fi
   return `<svg viewBox="0 0 ${w} ${h}" class="chart">${ticks
     .map((v) => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="grid"/><text x="${pad.l - 6}" y="${(y(v) + 3).toFixed(1)}" class="ax" text-anchor="end">${esc(pct ? fmt.pct(v, 0, false) : fmt.compact(v))}</text>`)
     .join("")}${years.join("")}${paths}</svg>`;
+}
+
+const tone = (v: number | null) => (v === null ? "mut" : v >= 0 ? "pos" : "neg");
+
+function crisisSection(r: BacktestResult): string {
+  const { t } = i18n();
+  if (!r.crises?.length) return "";
+  const rows = r.crises.map((c) => {
+    const cells = [c.strategy, c.benchmark].map((x) => `<td class="${tone(x.return_pct)}">${esc(fmt.pct(x.return_pct, 1))}</td><td>${esc(fmt.pct(x.max_drawdown_pct, 1, false))}</td>`);
+    return `<tr><td>${esc(t(`crises.names.${c.id}`))} · ${esc(crisisDates(c))}</td>${cells.join("")}</tr>`;
+  });
+  const head = (["period", "strategy", "strategyDd", "bh", "bhDd"] as const).map((c) => `<th>${esc(t(`crises.cols.${c}`))}</th>`);
+  return `<h2>${esc(t("crises.title"))}</h2><p class="sub">${esc(crisisSummary(r, t))}</p><table><tr>${head.join("")}</tr>${rows.join("")}</table>`;
 }
 
 export function buildTearsheet(r: BacktestResult): string {
@@ -143,6 +157,7 @@ ${(r.data_quality?.extreme_moves ?? 0) > 0 ? `<p class="sub" style="margin-top:1
 ${notes.map((n) => `<p class="sub" style="margin-top:10px;font-size:10.5px"><b>${esc(n.title)}.</b> ${esc(n.body)}</p>`).join("")}
 <h2>${esc(t("report.monthly"))}</h2>
 <table><tr><th>${esc(t("tearsheet.year"))}</th>${months.map((mm) => `<th>${esc(mm)}</th>`).join("")}<th>${esc(t("tearsheet.total"))}</th></tr>${monthly}</table>
+${crisisSection(r)}
 <h2>${esc(t("report.trades"))} (${r.trades.length})</h2>
 <table><tr><th>#</th><th>${esc(t("tradesPro.side"))}</th><th>${esc(t("trades.cols.entry"))}</th><th>${esc(t("trades.cols.entryPrice"))}</th><th>${esc(t("trades.cols.exit"))}</th><th>${esc(t("trades.cols.exitPrice"))}</th><th>${esc(t("trades.cols.pnl"))}</th><th>${esc(t("trades.cols.ret"))}</th><th>R</th><th>${esc(t("trades.cols.reason"))}</th></tr>${trades}</table>
 <div class="foot">${esc(t("report.generated", { date: fmt.date(Date.now() / 1000, true) }))} · ${esc(t("report.disclaimer"))}<br>${esc(t("legal.disclaimer"))}</div>

@@ -318,6 +318,25 @@ multipliers whose return is not positive; the exact limit may be anywhere after 
 previous one. With position sizing or limits that depend on equity, the costs also change
 the size of later trades. A backtest without costs has nothing to multiply and says so.
 
+### 4.8 Crisis periods
+
+The equity and buy & hold curves of the backtest are cut to well-known crashes, from the
+close of the first day to the close of the last one:
+
+| Period | From | To |
+| --- | --- | --- |
+| Dot-com crash | 2000-03-24 | 2002-10-09 |
+| Financial crisis | 2007-10-09 | 2009-03-09 |
+| COVID-19 crash | 2020-02-19 | 2020-03-23 |
+| 2022 rate hikes | 2022-01-03 | 2022-10-12 |
+| Crypto winter of 2018 (crypto only) | 2017-12-17 | 2018-12-15 |
+| Crypto winter of 2022 (crypto only) | 2021-11-10 | 2022-11-21 |
+
+Return and maximum drawdown are measured inside the period. Nothing is simulated again, so
+the strategy keeps the position and the capital it had. Only periods that the backtest
+covers completely appear, and none for the demo data, which are synthetic. When a limit has
+no bar the previous one is used; with weekly bars it is the week that contains the day.
+
 ## 5. Portfolio currency conversion
 
 Each component's native currency is detected from its ticker (or set by

@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 
 use crate::analytics;
 use crate::assets::{self, market_timezone, AssetProfile};
+use crate::crises;
 use crate::engine::{self, intrabar::sub_timeframe, EngineConfig, Policy, SignalSet, Simulation, SubBarResolver};
 use crate::error::Result;
 use crate::frame::{align, Frame};
@@ -444,6 +445,13 @@ pub fn run_backtest(host: &dyn Host, req: &BacktestRequest) -> Result<Value> {
         "rolling": analytics::rolling(&sim.equity, &prep.bench_close, window, prep.ppy),
         "benchmark_symbol": req.benchmark.as_deref().filter(|b| !b.is_empty()).unwrap_or(&req.symbol),
     });
+    // Synthetic candles did not live through any of them.
+    let crises = if assets::is_demo(&req.symbol) {
+        vec![]
+    } else {
+        let bar = timeframe::seconds(&req.timeframe).unwrap_or(calendar::DAY);
+        crises::crises(&df.ts, bar, &sim.equity, &sim.benchmark, prep.profile.asset_class == "crypto")
+    };
     let warnings = overfitting_warnings(m, req, prep.strategy.params.len(), split.is_some());
     log.success(tr!(
         "{trades} trades · return {ret}% · data {data} ms · engine {engine} ms",
@@ -465,6 +473,7 @@ pub fn run_backtest(host: &dyn Host, req: &BacktestRequest) -> Result<Value> {
         "annualization": {"periods_per_year": prep.ppy, "mode": req.annualization},
         "engine": kind,
         "analytics": analytics,
+        "crises": crises,
         "split": split.map(|s| s.to_json()),
         "warnings": warnings,
         "events": sim.events,
