@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
-use crate::backtest::{prepare, run_core};
+use crate::backtest::{prepare, reproducibility, run_core};
 use crate::error::{Error, Result};
 use crate::host::Host;
 use crate::i18n::num;
@@ -159,6 +159,7 @@ pub fn walk_forward(host: &dyn Host, req: &WalkForwardRequest, max_workers: Opti
         "wfe_pct": wfe,
         "metrics": summary,
         "equity": {"t": ts, "v": rounded(&equity, 2), "b": rounded(&bench, 2)},
+        "reproducibility": reproducibility(&prep, &req.base),
         "elapsed_ms": elapsed * 1000.0,
         "log": log.entries(),
     }))

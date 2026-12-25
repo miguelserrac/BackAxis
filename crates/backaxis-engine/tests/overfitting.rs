@@ -272,6 +272,28 @@ fn pbo_only_uses_in_sample_bars() {
     assert_eq!(out["pbo"]["bars"], json!((cut - 1) / 16 * 16));
 }
 
+#[test]
+fn the_parameters_of_the_request_have_their_own_deflated_sharpe() {
+    let out = optimize(json!({}), [5, 25, 5], Some([30, 80, 10])); // contains 10 / 60
+    let (best, base) = (&out["dsr"], &out["dsr_base"]);
+    assert_eq!(best["expected_max_sharpe"], base["expected_max_sharpe"]);
+    assert!(base["sharpe"].as_f64().unwrap() <= best["sharpe"].as_f64().unwrap());
+    let cell = out["cells"].as_array().unwrap().iter().find(|c| c["x"] == 10 && c["y"] == 60).unwrap();
+    approx!(base["sharpe"].as_f64().unwrap(), cell["metrics"]["sharpe"].as_f64().unwrap());
+    // Each one is tied to a backtest with its parameters.
+    let key = |params: Value| {
+        let req = BacktestRequest::parse(&base_request(params)).unwrap();
+        run_backtest(&TableHost::market(), &req).unwrap()["reproducibility"]["run_key"].clone()
+    };
+    assert_eq!(out["reproducibility"]["run_key"], key(json!({"fast": 10, "slow": 60})));
+    assert_eq!(out["best_run_key"], key(json!({"fast": out["best"]["x"], "slow": out["best"]["y"]})));
+    assert_eq!(optimize(json!({}), [5, 25, 10], Some([30, 50, 10]))["dsr_base"], Value::Null, "not in the grid");
+}
+
+fn base_request(params: Value) -> Value {
+    base(json!({"params": params}))
+}
+
 // ---------------------------------------------------------------------- trials
 
 /// Synthetic candles and a counter of trials in memory.

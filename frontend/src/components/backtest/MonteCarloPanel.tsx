@@ -10,6 +10,7 @@ import { fmt } from "../../lib/format";
 import type { HistBin, MonteCarloResult } from "../../lib/types";
 import { buildRequest, useApp } from "../../store/app";
 import { useJob } from "../../hooks/useJob";
+import { monteCarloResult } from "../../lib/robustness";
 import { notify } from "../../lib/notify";
 import { LONG_RUN_MS } from "../../lib/constants";
 import { Button, IconButton } from "../ui/Button";
@@ -74,6 +75,7 @@ export function MonteCarloPanel() {
         return;
       }
       set({ result: res, running: false, runId: appRun });
+      st.recordRobust(res.reproducibility?.run_key, monteCarloResult(res));
       if (res.elapsed_ms >= LONG_RUN_MS) {
         const tr = i18n();
         void notify("jobs", tr.t("notifications.messages.mcDone"), tr.t("notifications.messages.mcBody", { n: res.iterations, thr: fmt.num(res.ruin_threshold_pct, 0), p: fmt.num(res.prob_ruin_pct, 1) }));

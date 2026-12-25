@@ -8,8 +8,9 @@ use backaxis_engine::backtest::run_backtest;
 use backaxis_engine::calendar::DAY;
 use backaxis_engine::crises::crises;
 use backaxis_engine::jobs::JobManager;
-use backaxis_engine::schemas::{BacktestRequest, Request};
+use backaxis_engine::schemas::{BacktestRequest, Request, WalkForwardRequest};
 use backaxis_engine::sensitivity::{cost_sensitivity, MULTIPLIERS};
+use backaxis_engine::walkforward::walk_forward;
 use backaxis_engine::Error;
 use serde_json::{json, Value};
 use synth::*;
@@ -101,6 +102,9 @@ fn the_run_key_changes_with_strategy_parameters_data_and_costs() {
     let key = |v: &Value| v["reproducibility"]["run_key"].as_str().unwrap().to_string();
     let base = key(&backtest(json!({})));
     assert_eq!(key(&costs(json!({}))), base);
+    let wfa = json!({"base": request(json!({})).to_json(), "x": {"key": "fast", "start": 5, "stop": 15, "step": 5}});
+    let wfa = walk_forward(&TableHost::market(), &WalkForwardRequest::parse(&wfa).unwrap(), None).unwrap();
+    assert_eq!(key(&wfa), base);
     // How the result is reported does not matter, nor does the way of writing the same values.
     for same in [
         json!({"oos_mode": "ratio", "oos_ratio": 0.3, "label": "x", "benchmark": "SPY"}),

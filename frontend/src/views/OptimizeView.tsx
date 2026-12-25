@@ -18,6 +18,7 @@ import { TrialCounter } from "../components/optimize/TrialCounter";
 import { SkillPanel } from "../components/optimize/SkillPanel";
 import { useJob } from "../hooks/useJob";
 import { LONG_RUN_MS } from "../lib/constants";
+import { recordOptimization, walkForwardResult } from "../lib/robustness";
 import { notify } from "../lib/notify";
 
 const METRICS: { value: keyof CellMetrics; f: (v: number | null) => string; diverging: boolean }[] = [
@@ -210,6 +211,7 @@ export function OptimizeView() {
         const res = await job.run((id) => api.optimize(base, x, yAxis, metric, id));
         if (!res) return cancelled();
         set({ result: res, running: false });
+        recordOptimization(res);
         log("optimize", res.log);
         if (res.elapsed_ms >= LONG_RUN_MS) {
           const best = res.best?.metrics?.[res.metric as keyof NonNullable<typeof res.best>["metrics"]];
@@ -221,6 +223,7 @@ export function OptimizeView() {
         const res = await job.run((id) => api.walkForward(base, x, yAxis, metric, folds, trainPct / 100, wfaMode, id));
         if (!res) return cancelled();
         set({ wfa: res, running: false });
+        useApp.getState().recordRobust(res.reproducibility.run_key, walkForwardResult(res));
         log("optimize", res.log);
         if (res.elapsed_ms >= LONG_RUN_MS) {
           void notify("jobs", tr.t("notifications.messages.wfaDone"), tr.t("notifications.messages.wfaBody", { n: res.folds.length, wfe: res.wfe_pct === null ? "—" : `${fmt.num(res.wfe_pct, 1)}%` }));

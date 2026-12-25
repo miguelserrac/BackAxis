@@ -8,7 +8,8 @@ import { assumptionRows, noteTexts } from "./assumptions";
 import { resolveAccent, useAppearance } from "./appearance";
 import { crisisDates, crisisSummary } from "./crises";
 import { fmt } from "./format";
-import type { BacktestResult } from "./types";
+import { costCase, costVerdict, robustnessTests } from "./robustness";
+import type { BacktestResult, RobustResults } from "./types";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -63,7 +64,25 @@ function crisisSection(r: BacktestResult): string {
   return `<h2>${esc(t("crises.title"))}</h2><p class="sub">${esc(crisisSummary(r, t))}</p><table><tr>${head.join("")}</tr>${rows.join("")}</table>`;
 }
 
-export function buildTearsheet(r: BacktestResult): string {
+function robustnessSection(r: BacktestResult, results: RobustResults | undefined): string {
+  const tr = i18n();
+  const { t } = tr;
+  const color = { good: "pos", caution: "warn", bad: "neg", none: "mut2", pending: "mut2" } as const;
+  const rows = robustnessTests(r, results, tr).map(
+    (x) => `<tr><td>${esc(t(`robustness.tests.${x.id}.name`))}</td><td class="b ${color[x.grade]}">${esc(t(`robustness.grades.${x.grade}`))}</td><td>${esc(x.text)}</td><td>${esc(t(`robustness.tests.${x.id}.limits`))}</td></tr>`,
+  );
+  const head = (["test", "result", "meaning", "limits"] as const).map((c) => `<th>${esc(t(`robustness.cols.${c}`))}</th>`);
+  const costs = results?.costs;
+  const costRows = costs?.rows.map(
+    (x) => `<tr><td>${esc(costCase(x.multiplier, tr))}</td><td class="${tone(x.total_return_pct)}">${esc(fmt.pct(x.total_return_pct, 1))}</td><td>${esc(fmt.num(x.sharpe))}</td><td>${esc(fmt.pct(x.max_drawdown_pct, 1, false))}</td><td>${esc(fmt.int(x.total_trades))}</td></tr>`,
+  );
+  const costHead = (["case", "ret", "sharpe", "dd", "trades"] as const).map((c) => `<th>${esc(t(`costs.cols.${c}`))}</th>`);
+  return `<h2>${esc(t("robustness.title"))}</h2><table class="tests"><tr>${head.join("")}</tr>${rows.join("")}</table>
+<p class="sub" style="margin-top:10px;font-size:10.5px">${esc(t("robustness.note"))}</p>
+${costs ? `<h2>${esc(t("costs.title"))}</h2><p class="sub">${esc(costVerdict(costs, tr))}</p>${costRows?.length ? `<table><tr>${costHead.join("")}</tr>${costRows.join("")}</table>` : ""}` : ""}`;
+}
+
+export function buildTearsheet(r: BacktestResult, results?: RobustResults): string {
   const tr = i18n();
   const { t, tx, arr, strategyName, param, option, lang } = tr;
   const assumptions = assumptionRows(r, tr);
@@ -133,6 +152,7 @@ th{color:#71717a;font:600 10px "Inter",system-ui,sans-serif;text-transform:upper
 td:first-child,th:first-child{text-align:left}.two{display:grid;grid-template-columns:1fr 1fr;gap:28px}.kv td{font-family:inherit}.kv td:last-child{font-family:"JetBrains Mono",Consolas,monospace}
 .pos{color:#12784f}.neg{color:#b83a32}.mut{color:#c4c4c8}.b{font-weight:600}
 .chart{width:100%;height:auto}.grid{stroke:#f1f1f3}.ax{fill:#6b6b74;font:9.5px "JetBrains Mono",Consolas,monospace}
+.warn{color:#9a5b00}.mut2{color:#6b6b74}.tests td{font-family:inherit;text-align:left;font-size:11px;vertical-align:top}.tests th{text-align:left}.tests td:nth-child(2),.tests td:nth-child(4){white-space:nowrap}.tests td:nth-child(4){color:#6b6b74;font-size:10px}
 .foot{margin-top:28px;padding-top:12px;border-top:1px solid #e4e4e7;color:#6b6b74;font-size:10.5px}
 .print{position:fixed;top:16px;right:16px;background:${accent};color:#fff;border:0;border-radius:5px;padding:8px 14px;font:600 12px system-ui;cursor:pointer}
 @media print{body{background:#fff}.page{border:0;margin:0;max-width:none;padding:0}.print{display:none}h2{break-after:avoid}tr{break-inside:avoid}}
@@ -157,6 +177,7 @@ ${(r.data_quality?.extreme_moves ?? 0) > 0 ? `<p class="sub" style="margin-top:1
 ${notes.map((n) => `<p class="sub" style="margin-top:10px;font-size:10.5px"><b>${esc(n.title)}.</b> ${esc(n.body)}</p>`).join("")}
 <h2>${esc(t("report.monthly"))}</h2>
 <table><tr><th>${esc(t("tearsheet.year"))}</th>${months.map((mm) => `<th>${esc(mm)}</th>`).join("")}<th>${esc(t("tearsheet.total"))}</th></tr>${monthly}</table>
+${robustnessSection(r, results)}
 ${crisisSection(r)}
 <h2>${esc(t("report.trades"))} (${r.trades.length})</h2>
 <table><tr><th>#</th><th>${esc(t("tradesPro.side"))}</th><th>${esc(t("trades.cols.entry"))}</th><th>${esc(t("trades.cols.entryPrice"))}</th><th>${esc(t("trades.cols.exit"))}</th><th>${esc(t("trades.cols.exitPrice"))}</th><th>${esc(t("trades.cols.pnl"))}</th><th>${esc(t("trades.cols.ret"))}</th><th>R</th><th>${esc(t("trades.cols.reason"))}</th></tr>${trades}</table>

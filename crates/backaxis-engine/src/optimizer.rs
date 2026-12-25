@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
 use crate::analytics;
-use crate::backtest::{prepare, run_core};
+use crate::backtest::{prepare, reproducibility, run_core};
 use crate::context::Context;
 use crate::engine::EngineConfig;
 use crate::error::{Error, Result};
@@ -22,7 +22,7 @@ use crate::num::py_round;
 use crate::overfitting::{deflate, pbo, ReturnStats};
 use crate::schemas::{GridAxis, OptimizeRequest};
 use crate::strategies::{Params, Strategy, StrategyCtx};
-use crate::trials::{Rules, Scope, Trial};
+use crate::trials::{run_key, Rules, Scope, Trial};
 use crate::{calendar, tr};
 
 pub const MAX_COMBINATIONS: usize = 2500;
@@ -256,7 +256,14 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
     });
     earlier.retain(|t| !tried.contains_key(&t.combination));
     let sharpes: Vec<f64> = run_trials.iter().chain(&earlier).map(|t| t.sharpe).collect();
-    let dsr = best.and_then(|c| deflate(c.returns.as_ref()?, &sharpes));
+    let deflated = |c: &Cell| Some(deflate(c.returns.as_ref()?, &sharpes)?.to_json(prep.ppy, earlier.len()));
+    // The parameters of the request, when the grid contains them.
+    let base_cell = cells.iter().find(|c| c.params == prep.params);
+    let reproducibility = reproducibility(&prep, base);
+    let data_hash = reproducibility["data"]["data_hash"].as_str().unwrap_or("");
+    let best_run_key = best
+        .map(|c| Ok::<_, Error>(run_key(&prep.strategy, base, &prep.strategy.resolve_params(&c.params)?, data_hash)))
+        .transpose()?;
     let pbo = pbo(&stats, cut.unwrap_or(ts.len()) - 1, worker_count(max_workers))?;
     // Only now: a cancelled search shows no results.
     if let Err(e) = host.record_trials(&scope, &run_trials) {
@@ -283,9 +290,12 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
         "metric": ranking,
         "cells": cells.iter().map(describe).collect::<Vec<_>>(),
         "best": best.map(describe),
-        "dsr": dsr.map(|d| d.to_json(prep.ppy, earlier.len())),
+        "dsr": best.and_then(deflated),
+        "dsr_base": base_cell.and_then(deflated),
         "pbo": pbo.map(|p| p.to_json()),
         "base_params": prep.params,
+        "best_run_key": best_run_key,
+        "reproducibility": reproducibility,
         "elapsed_ms": t0.elapsed().as_secs_f64() * 1000.0,
         "combinations": total,
         "mode": mode,

@@ -437,6 +437,12 @@ export interface CostSensitivityResult {
 /** Results of the robustness tests of one run, identified by its `run_key`. */
 export interface RobustResults {
   costs?: CostSensitivityResult;
+  /** Sharpe ratio after `time`, the start of the reserved part. */
+  oos?: { sharpe: number | null; time: number };
+  walkforward?: { wfe_pct: number | null; folds: number };
+  dsr?: DeflatedSharpe | null;
+  pbo?: OverfittingProbability | null;
+  montecarlo?: { prob_ruin_pct: number; ruin_threshold_pct: number; iterations: number };
 }
 
 /** What a counter of trials refers to. */
@@ -459,7 +465,11 @@ export interface OptimizeResult {
   best: OptimizeCell | null;
   dsr: DeflatedSharpe | null;
   pbo: OverfittingProbability | null;
+  /** Of the parameters of the request, when the grid contains them. */
+  dsr_base: DeflatedSharpe | null;
   base_params: Record<string, ParamValue>;
+  best_run_key: string | null;
+  reproducibility: Reproducibility;
   elapsed_ms: number;
   combinations: number;
   mode: string;
@@ -485,6 +495,7 @@ export interface WalkForwardResult {
   wfe_pct: number | null;
   metrics: Metrics;
   equity: { t: number[]; v: number[]; b: number[] };
+  reproducibility: Reproducibility;
   elapsed_ms: number;
   log: LogEntry[];
 }

@@ -9,7 +9,7 @@ export type ExportKind = "trades" | "equity" | "metrics" | "config" | "result" |
 
 export function useExport() {
   return useCallback(async (kind: ExportKind = "trades") => {
-    const { result, toast, config, strategies } = useApp.getState();
+    const { result, toast, config, strategies, robust } = useApp.getState();
     const { t, tx } = i18n();
     if (!result && kind !== "config") {
       toast({ kind: "info", title: t("toast.nothingToExport"), body: t("toast.runFirst") });
@@ -31,7 +31,7 @@ export function useExport() {
       content = JSON.stringify(result, null, 1);
     } else {
       name = `${base}_tearsheet.html`;
-      content = buildTearsheet(result!);
+      content = buildTearsheet(result!, robust[result!.reproducibility?.run_key ?? ""]);
     }
     try {
       const path = await saveTextFile(name, content, t("exportMenu.title"));

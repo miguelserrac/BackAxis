@@ -4,24 +4,15 @@ import { useJob } from "../../hooks/useJob";
 import { i18n, useT } from "../../i18n";
 import { api } from "../../lib/api";
 import { fmt } from "../../lib/format";
-import type { BacktestResult, CostSensitivityResult } from "../../lib/types";
+import { costCase, costVerdict } from "../../lib/robustness";
+import type { BacktestResult } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { Button } from "../ui/Button";
 import { JobProgress } from "../ui/JobProgress";
 
-type T = ReturnType<typeof useT>["t"];
-
-export function costVerdict(res: CostSensitivityResult, t: T): string {
-  if (res.zero_costs) return t("costs.zero");
-  const k = res.stops_winning_at;
-  if (k === null) return t("costs.survives", { k: fmt.num(res.rows[res.rows.length - 1].multiplier, 0) });
-  return k === 0 ? t("costs.breaksFree") : k === 1 ? t("costs.breaksNow") : t("costs.breaks", { k: fmt.num(k, 0) });
-}
-
-export const costCase = (k: number, t: T) => (k === 0 ? t("costs.without") : k === 1 ? t("costs.current") : t("costs.times", { k: fmt.num(k, 0) }));
-
 export function CostSensitivity({ result }: { result: BacktestResult }) {
-  const { t } = useT();
+  const tr = useT();
+  const { t } = tr;
   const key = result.reproducibility?.run_key;
   const res = useApp((s) => (key ? s.robust[key]?.costs : undefined));
   const job = useJob();
@@ -50,7 +41,7 @@ export function CostSensitivity({ result }: { result: BacktestResult }) {
         )}
       </div>
       <JobProgress job={job} onCancel={job.cancel} />
-      <p className={clsx("text-xs", res ? "text-ink" : "text-ink-3")}>{res ? costVerdict(res, t) : t("costs.empty")}</p>
+      <p className={clsx("text-xs", res ? "text-ink" : "text-ink-3")}>{res ? costVerdict(res, tr) : t("costs.empty")}</p>
       {res && !res.zero_costs && (
         <table className="mt-1.5 w-full text-xs" data-selectable>
           <thead>
@@ -63,7 +54,7 @@ export function CostSensitivity({ result }: { result: BacktestResult }) {
           <tbody className="divide-y divide-line/60">
             {res.rows.map((r) => (
               <tr key={r.multiplier} className={r.multiplier === 1 ? "font-semibold" : undefined}>
-                <td className="py-1 text-ink-2">{costCase(r.multiplier, t)}</td>
+                <td className="py-1 text-ink-2">{costCase(r.multiplier, tr)}</td>
                 <td className={clsx("num py-1 pl-3 text-right", (r.total_return_pct ?? 0) > 0 ? "text-pos" : "text-neg")}>{fmt.pct(r.total_return_pct, 1)}</td>
                 <td className="num py-1 pl-3 text-right text-ink">{fmt.num(r.sharpe)}</td>
                 <td className="num py-1 pl-3 text-right text-ink">{fmt.pct(r.max_drawdown_pct, 1, false)}</td>

@@ -337,6 +337,38 @@ the strategy keeps the position and the capital it had. Only periods that the ba
 covers completely appear, and none for the demo data, which are synthetic. When a limit has
 no bar the previous one is used; with weekly bars it is the week that contains the day.
 
+### 4.9 Robustness report
+
+The Robustness tab gathers seven tests with one sentence each:
+
+| Test | Good | Caution | Bad |
+| --- | --- | --- | --- |
+| Trades | ≥ 100 | 30–99 | < 30 |
+| Out-of-sample Sharpe ratio | ≥ 0.5 | 0–0.5 | < 0 |
+| Walk-forward efficiency | ≥ 50 % | 25–50 % | < 25 % |
+| Deflated Sharpe ratio | ≥ 95 % | 80–95 % | < 80 % |
+| Probability of backtest overfitting | ≤ 20 % | 20–50 % | > 50 % |
+| Doubled costs | still wins | wins less than half | loses |
+| Monte Carlo, risk of ruin | < 5 % | 5–20 % | > 20 % |
+
+* A test that did not run is "Not run", never passed. One that ran without a defined
+  result (no costs, no Sharpe ratio, an efficiency that means nothing) is "No result".
+* A result belongs to the strategy (and its rules), the parameters, the settings, the costs
+  and the data (`data_hash`) it was computed with. If any of them changes, the test is not
+  run again until it is asked for. Results are kept in memory while the window is open.
+* The button runs only what is missing: a backtest that reserves the last 30 % (when the
+  current one has no split), a rolling walk-forward of 5 folds with 70 % to train, a grid
+  around the current parameters, the costs and 1,000 bootstrapped Monte Carlo paths with a
+  ruin threshold of 30 %. Tests already done in Optimize or Monte Carlo keep their settings.
+* The grid takes up to 5 × 5 values of the first two numeric parameters (or up to 11 of the
+  only one), in steps of about 15 % of the current value. Its combinations count as trials.
+  The DSR is that of the current parameters, or of the best cell once it is applied.
+* With a split, the DSR and the PBO use in-sample data only.
+
+**Limits.** The thresholds are indicative conventions, not statistical guarantees, and
+there is no overall score: a single bad test can be enough to discard a strategy, and
+passing all of them does not promise future results.
+
 ## 5. Portfolio currency conversion
 
 Each component's native currency is detected from its ticker (or set by
