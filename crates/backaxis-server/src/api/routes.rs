@@ -10,6 +10,7 @@ use backaxis_engine::schemas::{
     optional, BacktestRequest, CompareRequest, MonteCarloRequest, OptimizeRequest, PortfolioRequest, ScanRequest,
     WalkForwardRequest,
 };
+use backaxis_engine::trials::Scope;
 use backaxis_engine::validate::{above, field, required, string, text, Bounds, Field, Ty};
 use backaxis_engine::{
     backtest, builder, montecarlo, optimizer, portfolio, quality, sample, scanner, studies, timeframe, tr, walkforward,
@@ -166,6 +167,17 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
             .query(required("symbol", text(1, 80)))
             .query(field("timeframe", string(), json!("1d")))
             .query(field("extreme_sigma", Ty::Float(above(1.0, 100.0)), json!(quality::EXTREME_SIGMA))),
+        // Combinations tried, counted by the deflated Sharpe ratio.
+        get("/api/trials", |app, i| Ok(Reply::Json(json!({"trials": app.services.store().count_trials(&scope(i))?}))))
+            .query(required("symbol", text(1, 64)))
+            .query(field("timeframe", string(), json!("1d")))
+            .query(required("strategy", string())),
+        delete("/api/trials", |app, i| {
+            Ok(Reply::Json(json!({"deleted": app.services.store().delete_trials(&scope(i))?})))
+        })
+        .query(required("symbol", text(1, 64)))
+        .query(field("timeframe", string(), json!("1d")))
+        .query(required("strategy", string())),
         delete("/api/cache/series", |app, i| {
             let rows = app.services.store().delete_series(i.text("symbol").unwrap_or(""), i.text("timeframe"))?;
             Ok(Reply::Json(json!({"deleted_rows": rows})))
@@ -343,8 +355,13 @@ impl App {
 
 // ------------------------------------------------------------------ runs
 
+fn scope(i: &Input) -> Scope {
+    let arg = |name: &str| i.text(name).unwrap_or("");
+    Scope::new(arg("symbol"), arg("timeframe"), arg("strategy"))
+}
+
 fn run_backtest(app: &App, i: &Input) -> Answer {
-    let result = backtest::run_backtest(&*app.services, &i.body::<BacktestRequest>()?)?;
+    let result = app.services.backtest(&i.body::<BacktestRequest>()?)?;
     Ok(Reply::Shared(app.runs.add(result).1))
 }
 

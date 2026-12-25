@@ -1,5 +1,5 @@
 import { i18n, useI18n } from "../i18n";
-import { notifyData, type DataTopic } from "../store/sync";
+import { notifyData, useSync, type DataTopic } from "../store/sync";
 import { getBackendUrl } from "./tauri";
 import type {
   AssetProfile,
@@ -32,6 +32,7 @@ import type {
   Settings,
   StrategyInfo,
   SymbolHit,
+  TrialScope,
 } from "./types";
 
 let basePromise: Promise<string> | null = null;
@@ -104,6 +105,13 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
 
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) });
 
+/** Requests that change the counter of trials, which this window also shows. */
+const counting = <T>(p: Promise<T>): Promise<T> =>
+  notifying(p, "trials").then((v) => {
+    useSync.getState().bump("trials");
+    return v;
+  });
+
 /** Mutations of shared engine data notify the other windows once they succeed. */
 const notifying = <T>(p: Promise<T>, ...topics: DataTopic[]): Promise<T> =>
   p.then((r) => {
@@ -120,11 +128,14 @@ export const api = {
   strategies: () => request<StrategyInfo[]>("/api/strategies"),
   searchSymbols: (q: string, signal?: AbortSignal) =>
     request<SymbolHit[]>(`/api/symbols/search?q=${encodeURIComponent(q)}`, { signal, timeoutMs: 8000 }),
-  backtest: (req: BacktestRequest) => notifying(post<BacktestResult>("/api/backtest", req), "cache"),
+  backtest: (req: BacktestRequest) => counting(notifying(post<BacktestResult>("/api/backtest", req), "cache")),
   run: (ref: string) => request<BacktestResult>(`/api/runs/${encodeURIComponent(ref)}`, { timeoutMs: 20_000 }),
   compare: (runs: BacktestRequest[]) => post<CompareResult>("/api/compare", { runs }),
   optimize: (base: BacktestRequest, x: GridAxis, y: GridAxis | null, metric: string, jobId?: string) =>
-    request<OptimizeResult>(withJob("/api/optimize", jobId), { method: "POST", body: JSON.stringify({ base, x, y, metric }), timeoutMs: 1_800_000 }),
+    counting(request<OptimizeResult>(withJob("/api/optimize", jobId), { method: "POST", body: JSON.stringify({ base, x, y, metric }), timeoutMs: 1_800_000 })),
+  trials: (scope: TrialScope) => request<{ trials: number }>(`/api/trials?${new URLSearchParams({ ...scope })}`, { timeoutMs: 10_000 }),
+  resetTrials: (scope: TrialScope) =>
+    counting(request<{ deleted: number }>(`/api/trials?${new URLSearchParams({ ...scope })}`, { method: "DELETE" })),
   cache: () => request<{ series: CachedSeries[]; db_size_bytes: number; db_path: string; schema_version?: number; offline?: boolean }>("/api/cache"),
   refreshSeries: (symbol: string, timeframe: string) =>
     notifying(post<{ rows: number; offline?: boolean }>("/api/cache/refresh", { symbol, timeframe }), "cache"),

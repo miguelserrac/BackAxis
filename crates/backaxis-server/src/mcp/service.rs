@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use backaxis_engine::backtest::{run_backtest, run_compare};
+use backaxis_engine::backtest::run_compare;
 use backaxis_engine::context::Context;
 use backaxis_engine::frame::Frame;
 use backaxis_engine::host::{Host, Query};
@@ -553,7 +553,7 @@ impl McpService {
         let request = self.request(args, base)?;
         let result = {
             let _slot = self.slot()?;
-            run_backtest(&*self.services, &request)?
+            self.services.backtest(&request)?
         };
         let (id, result) = self.runs.add(result);
         let shown = self.announce(&result);

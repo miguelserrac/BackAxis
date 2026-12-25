@@ -228,12 +228,15 @@ pub fn deflate(best: &ReturnStats, trials: &[f64]) -> Option<Deflated> {
 
 impl Deflated {
     /// Sharpe ratios annualized with `ppy` bars per year.
-    pub fn to_json(&self, ppy: f64) -> Value {
+    /// `previous` is how many of the trials come from earlier runs.
+    pub fn to_json(&self, ppy: f64, previous: usize) -> Value {
         json!({
             "probability": json_num(self.probability),
             "sharpe": json_num(self.sharpe * ppy.sqrt()),
             "expected_max_sharpe": json_num(self.expected_max * ppy.sqrt()),
             "trials": self.trials,
+            "run_trials": self.trials - previous,
+            "previous_trials": previous,
             "bars": self.bars,
             "min_track_record_bars": self.min_bars.map(|b| b as i64),
             "min_track_record_years": opt_num(self.min_bars.map(|b| b / ppy)),

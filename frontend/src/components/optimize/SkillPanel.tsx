@@ -30,12 +30,13 @@ export function SkillPanel({ result }: { result: OptimizeResult }) {
         <Figure label={t("skill.dsr")} hint={d ? t("skill.dsrHint") : t("skill.dsrNone")} value={d ? fmt.pct(d.probability * 100, 1, false) : "—"} tone={dsrTone} />
         <Figure label={t("skill.sharpe")} value={fmt.num(d?.sharpe)} />
         <Figure label={t("skill.luck")} hint={t("skill.luckHint")} value={fmt.num(d?.expected_max_sharpe)} />
-        <Figure label={t("skill.trials")} hint={t("skill.trialsHint")} value={fmt.int(d?.trials)} />
         <Figure
           label={t("skill.track")}
           hint={!d ? undefined : d.min_track_record_bars === null ? t("skill.trackNever") : t("skill.trackHint", { n: fmt.int(d.bars) })}
           value={!d || d.min_track_record_bars === null ? "—" : t("skill.trackValue", { bars: fmt.int(d.min_track_record_bars), years: fmt.num(d.min_track_record_years, 1) })}
         />
+        <Figure label={t("skill.trials")} hint={t("skill.trialsHint")} value={fmt.int(d?.trials)} />
+        <Figure label={t("skill.split")} hint={t("skill.trialsHint")} value={d ? `${fmt.int(d.run_trials)} / ${fmt.int(d.previous_trials)}` : "—"} />
         <Figure
           label={t("skill.pbo")}
           hint={p ? t("skill.pboHint", { n: fmt.int(p.partitions) }) : t("skill.pboNone")}
@@ -43,7 +44,6 @@ export function SkillPanel({ result }: { result: OptimizeResult }) {
           tone={pboTone}
         />
         <Figure label={t("skill.loss")} hint={p ? t("skill.lossHint") : t("skill.pboNone")} value={p ? fmt.pct(p.loss_probability * 100, 1, false) : "—"} />
-        <Figure label={t("skill.compared")} hint={p ? undefined : t("skill.pboNone")} value={fmt.int(p?.combinations)} />
       </div>
     </section>
   );

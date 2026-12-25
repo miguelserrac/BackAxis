@@ -11,6 +11,7 @@ use backaxis_engine::assets::{detect_source, Source};
 use backaxis_engine::host::{Query, When};
 use backaxis_engine::logbook::RunLog;
 use backaxis_engine::schemas::{BacktestRequest, Request, ScanRequest};
+use backaxis_engine::trials::{Scope, Trial};
 use backaxis_engine::{backtest, builder, calendar, sample, scanner, Error, Result};
 use backaxis_server::data::retry::{backoff_delay, Failure, NetworkState, Retry};
 use backaxis_server::data::{clean, csv, DataProvider, Download};
@@ -413,6 +414,78 @@ fn test_migration_to_v4_backs_up_and_adds_paper_trades() {
     assert_eq!(s.stats().unwrap()["paper_trades"], 1);
 }
 
+fn trial(combination: &str, sharpe: f64) -> Trial {
+    Trial { combination: combination.into(), sharpe }
+}
+
+#[test]
+fn migration_to_v5_backs_up_and_adds_the_trials() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v4.db");
+    Store::open(&path).unwrap().save_backtest(&Snapshot { name: "old", ..Snapshot::default() }).unwrap();
+    let con = Connection::open(&path).unwrap(); // turned back into a schema 4 database
+    con.execute_batch("DROP TABLE trials; PRAGMA user_version = 4").unwrap();
+    drop(con);
+    let s = Store::open(&path).unwrap();
+    let copy = s.last_backup().unwrap().to_path_buf();
+    assert!(copy.to_string_lossy().contains("v4.db.bak-v4-"));
+    let old = Connection::open(copy).unwrap();
+    assert_eq!(old.query_row("SELECT name FROM backtests", [], |r| r.get::<_, String>(0)).unwrap(), "old");
+    assert_eq!((s.schema_version().unwrap(), s.list_backtests(false).unwrap().len()), (5, 1));
+    let scope = Scope::new("SPY", "1d", "ma_cross");
+    s.save_trials(&scope, &[trial("a", 0.1)]).unwrap();
+    assert!(Store::open(&path).unwrap().last_backup().is_none());
+    assert_eq!(s.count_trials(&scope).unwrap(), 1);
+}
+
+#[test]
+fn trials_are_counted_once_per_symbol_timeframe_and_strategy() {
+    let (_dir, s) = temp_store();
+    let scope = Scope::new(" spy", "1d", "ma_cross");
+    s.save_trials(&scope, &[trial("a", 0.1), trial("b", 0.2)]).unwrap();
+    s.save_trials(&Scope::new("SPY", "1d", "ma_cross"), &[trial("a", 0.3), trial("c", -0.1)]).unwrap();
+    assert_eq!(s.list_trials(&scope).unwrap(), [trial("a", 0.3), trial("b", 0.2), trial("c", -0.1)]);
+    let others = [("QQQ", "1d", "ma_cross"), ("SPY", "1h", "ma_cross"), ("SPY", "1d", "rsi_reversion")];
+    for (symbol, tf, strategy) in others {
+        let other = Scope::new(symbol, tf, strategy);
+        assert_eq!(s.count_trials(&other).unwrap(), 0);
+        s.save_trials(&other, &[trial("a", 0.0)]).unwrap();
+    }
+    assert_eq!((s.delete_trials(&scope).unwrap(), s.count_trials(&scope).unwrap()), (3, 0));
+    assert_eq!(s.stats().unwrap()["trials"], 3);
+}
+
+#[test]
+fn trials_are_restored_with_their_strategy() {
+    let ((_a, a), (_b, b)) = (temp_store(), temp_store());
+    let spec = json!({"name": "Mine"});
+    let gone = a.save_custom_strategy("Gone", &spec, None).unwrap();
+    let mine = a.save_custom_strategy("Mine", &spec, None).unwrap();
+    a.delete_custom_strategy(gone).unwrap();
+    let custom = |id: i64| Scope::new("SPY", "1d", &format!("custom:{id}"));
+    let builtin = Scope::new("SPY", "1d", "ma_cross");
+    a.save_trials(&builtin, &[trial("x", 0.1), trial("y", 0.2)]).unwrap();
+    a.save_trials(&custom(gone), &[trial("z", 0.4)]).unwrap();
+    a.save_trials(&custom(mine), &[trial("z", 0.5)]).unwrap();
+    let mut file: Value = serde_json::from_str(&a.export_backup().unwrap().to_string()).unwrap();
+    for t in file["trials"].as_array_mut().unwrap() {
+        t["updated_at"] = json!(1_600_000_000);
+    }
+    // Merging keeps the most recent result and does not count a combination twice.
+    b.save_trials(&builtin, &[trial("y", 0.9), trial("w", 0.3)]).unwrap();
+    assert_eq!(b.import_backup(&file, false).unwrap()["trials"], 3);
+    assert_eq!(b.list_trials(&builtin).unwrap(), [trial("w", 0.3), trial("x", 0.1), trial("y", 0.9)]);
+    let id = b.list_custom_strategies().unwrap()[0]["id"].as_i64().unwrap();
+    assert_eq!(b.list_trials(&custom(id)).unwrap(), [trial("z", 0.5)]);
+    assert_eq!(b.stats().unwrap()["trials"], 4, "the trials of a deleted strategy are left out");
+    // Replacing leaves only those of the file, and a damaged file changes nothing.
+    b.import_backup(&file, true).unwrap();
+    assert_eq!(b.list_trials(&builtin).unwrap(), [trial("x", 0.1), trial("y", 0.2)]);
+    file["trials"][0]["sharpe"] = json!("high");
+    assert!(b.import_backup(&file, true).is_err());
+    assert_eq!(b.count_trials(&builtin).unwrap(), 2);
+}
+
 #[test]
 fn test_backup_before_migration_keeps_last_three() {
     let dir = tempfile::tempdir().unwrap();
@@ -529,7 +602,10 @@ fn test_backup_roundtrip_and_snapshots() {
     assert!(a.update_backtest(id, None, Some(&list(&["v1", "best"])), Some("edited")).unwrap());
     let file: Value = serde_json::from_str(&a.export_backup().unwrap().to_string()).unwrap();
     let counts = b.import_backup(&file, false).unwrap();
-    assert_eq!(counts, json!({"custom_strategies": 1, "watchlists": 1, "snapshots": 1, "paper_trades": 0}));
+    assert_eq!(
+        counts,
+        json!({"custom_strategies": 1, "watchlists": 1, "snapshots": 1, "paper_trades": 0, "trials": 0})
+    );
     assert_eq!(b.get_settings().unwrap()["initial_capital"], 50_000);
     assert_eq!(b.list_watchlists().unwrap()[0]["symbols"], json!(["SPY", "QQQ"]));
     assert_eq!(b.list_custom_strategies().unwrap()[0]["spec"], spec);
@@ -566,10 +642,16 @@ fn finite(v: &Value) -> Value {
 #[test]
 fn a_database_written_by_python_opens_unchanged() {
     let (_dir, store) = python_database();
-    assert!(store.last_backup().is_none(), "schema 4 needs no migration");
+    assert!(store.last_backup().unwrap().to_string_lossy().contains(".bak-v4-"));
     let expected = finite(&fixture("store/v4"));
     let mut backup = store.export_backup().unwrap();
     backup["created_at"] = expected["backup"]["created_at"].clone();
+    // Added by schema 5.
+    assert_eq!(std::mem::replace(&mut backup["schema"], json!(4)), SCHEMA_VERSION);
+    assert_eq!(backup.as_object_mut().unwrap().remove("trials"), Some(json!([])));
+    for s in backup["custom_strategies"].as_array_mut().unwrap() {
+        assert!(s.as_object_mut().unwrap().shift_remove("id").unwrap().is_i64());
+    }
     let candles: Map<String, Value> = expected["candles"]
         .as_object()
         .unwrap()

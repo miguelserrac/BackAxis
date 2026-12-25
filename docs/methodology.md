@@ -256,8 +256,9 @@ MinTRL   = 1 + (1 − g3·SR + ((g4−1)/4)·SR²) · (Φ⁻¹(0.95) / (SR − S
 
 * `T` is the number of bar returns, `g3` their skewness and `g4` their kurtosis (3 for
   a normal distribution, that is, the excess kurtosis of the metrics plus 3).
-* `N` is the number of combinations with a defined Sharpe ratio (one that never trades
-  has none), `V` the sample variance of their Sharpe ratios, and `γ = 0.5772156649`.
+* `N` is the number of combinations tried with a defined Sharpe ratio (one that never
+  trades has none), `V` the sample variance of their Sharpe ratios, and
+  `γ = 0.5772156649`. Both count this search and the earlier trials (see below).
 * The best combination is the one with the highest value of the chosen objective.
 * With an in-sample / out-of-sample split only in-sample bars are used.
 * `MinTRL` is the number of returns needed for 95 % confidence, rounded up.
@@ -266,7 +267,19 @@ MinTRL   = 1 + (1 − g3·SR + ((g4−1)/4)·SR²) · (Φ⁻¹(0.95) / (SR − S
 
 **Limits.** The formula takes the trials as independent. Neighbouring cells of a grid are
 not: counting them all as separate trials makes the DSR stricter than it should be.
+The counter does not know what was tried before version 0.9.0, in another program or on
+another symbol, so the DSR can also be too generous.
 It does not correct for biases of the data itself (see section 7).
+
+**Trial counter.** Every search and every manual backtest adds its combinations to a
+counter per symbol, timeframe and strategy, with their Sharpe ratio per bar (in sample
+when there is a split). A combination is the set of parameters and trading rules:
+direction, orders, position sizing, exits, filters and limits, and the rules of a Builder
+strategy. Dates, costs and capital do not make another one. Repeating a combination does
+not count again, it only updates its Sharpe ratio. Comparisons, walk-forward folds, Monte
+Carlo simulations, the scanner and cancelled searches are not counted, and changes to the
+code of a Python plugin are not noticed. The counter is part of the backups and can be
+reset in Optimize; after a reset the DSR looks better than it is.
 
 ### 4.6 Probability of backtest overfitting (PBO)
 

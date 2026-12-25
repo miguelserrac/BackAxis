@@ -398,7 +398,7 @@ export const enPro = {
     presetSaved: "Preset saved",
     autoAdjusted: "Auto-adjusted for {cls}: taker {taker}% · spread {spread}% · slippage {slip}%",
     backup: "Backup & restore",
-    backupHint: "Settings, presets, workspace, Builder strategies, watchlists and snapshots in one JSON file.",
+    backupHint: "Settings, presets, workspace, Builder strategies, watchlists, snapshots and the trial counter in one JSON file.",
     exportBackup: "Export backup",
     importBackup: "Import backup",
     replace: "Replace existing data",

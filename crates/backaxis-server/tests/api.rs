@@ -219,6 +219,34 @@ fn test_optimize_grid() {
 }
 
 #[test]
+fn trials_are_counted_and_reset() {
+    let s = Server::start();
+    let url = "/api/trials?symbol=spy&timeframe=1d&strategy=ma_cross";
+    let trials = || ok(s.get(url))["trials"].as_i64().unwrap();
+    let base = with(&base(), json!({"symbol": "SPY", "strategy": "ma_cross", "timeframe": "1d"}));
+    assert_eq!(trials(), 0);
+    let manual = with(&base, json!({"params": {"fast": 7, "slow": 35}}));
+    ok(s.post("/api/backtest", &manual));
+    ok(s.post("/api/backtest", &with(&manual, json!({"commission_pct": 0.5}))));
+    assert_eq!(trials(), 1, "other costs are not another combination");
+    let grid = json!({"base": base, "x": {"key": "fast", "start": 5, "stop": 15, "step": 5},
+                      "y": {"key": "slow", "start": 20, "stop": 40, "step": 10}, "metric": "sharpe"});
+    let dsr = |out: Value| ["trials", "run_trials", "previous_trials"].map(|k| out["dsr"][k].as_i64().unwrap());
+    assert_eq!(dsr(ok(s.post("/api/optimize", &grid))), [10, 9, 1]);
+    assert_eq!((trials(), dsr(ok(s.post("/api/optimize", &grid)))), (10, [10, 9, 1]));
+    // Comparisons, simulations and walk-forward folds are not trials.
+    ok(s.post("/api/compare", &json!({"runs": [with(&base, json!({"params": {"fast": 8, "slow": 36}}))]})));
+    ok(s.post(
+        "/api/montecarlo",
+        &json!({"base": with(&base, json!({"params": {"fast": 9, "slow": 37}})), "iterations": 100}),
+    ));
+    assert_eq!(trials(), 10);
+    assert_eq!(ok(s.send("DELETE", url, None)), json!({"deleted": 10}));
+    assert_eq!(trials(), 0);
+    assert_eq!(s.get("/api/trials?symbol=SPY").0, 422);
+}
+
+#[test]
 fn test_settings_and_saved_backtests() {
     let s = Server::start();
     let settings = ok(s.send("PUT", "/api/settings", Some(&json!({"initial_capital": 25000, "unknown": 1}))));

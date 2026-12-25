@@ -404,12 +404,18 @@ export interface DeflatedSharpe {
   probability: number;
   sharpe: number;
   expected_max_sharpe: number;
+  /** Combinations tried: those of this run and those of earlier ones. */
   trials: number;
+  run_trials: number;
+  previous_trials: number;
   bars: number;
   /** Null when the Sharpe ratio is not above the one expected from luck. */
   min_track_record_bars: number | null;
   min_track_record_years: number | null;
 }
+
+/** What a counter of trials refers to. */
+export type TrialScope = { symbol: string; timeframe: string; strategy: string };
 
 /** Probability of backtest overfitting (CSCV) of a grid. */
 export interface OverfittingProbability {

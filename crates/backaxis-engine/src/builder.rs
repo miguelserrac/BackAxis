@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::error::{Error, FieldError, Result};
@@ -68,7 +68,7 @@ pub fn catalog() -> Value {
     json!({"indicators": indicators, "price_fields": PRICE_FIELDS, "comparators": COMPARATORS})
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Operand {
     kind: String,
     field: Option<String>,
@@ -78,7 +78,7 @@ pub struct Operand {
     output: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Node {
     Rule { left: Box<Operand>, cmp: String, right: Box<Operand>, right2: Option<Box<Operand>> },

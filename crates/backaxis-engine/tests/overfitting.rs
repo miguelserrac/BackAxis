@@ -4,29 +4,44 @@
 #[macro_use]
 mod synth;
 
+use backaxis_engine::backtest::run_backtest;
 use backaxis_engine::context::Context;
+use backaxis_engine::frame::Frame;
+use backaxis_engine::host::{Host, Query};
 use backaxis_engine::jobs::JobManager;
+use backaxis_engine::logbook::RunLog;
 use backaxis_engine::metrics;
 use backaxis_engine::optimizer::run_optimization;
 use backaxis_engine::overfitting::{deflate, deflated_sharpe, normal_cdf, normal_quantile, pbo, Block, ReturnStats};
 use backaxis_engine::rng::Rng;
-use backaxis_engine::schemas::{OptimizeRequest, Request};
+use backaxis_engine::schemas::{BacktestRequest, OptimizeRequest, Request};
+use backaxis_engine::trials::{of_backtest, Scope, Trial};
 use backaxis_engine::Error;
 use serde_json::{json, Value};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use synth::*;
 
 /// Optimization of a moving average cross on synthetic data.
 fn optimize(extra: Value, fast: [i64; 3], slow: Option<[i64; 3]>) -> Value {
-    let axis =
-        |key: &str, [start, stop, step]: [i64; 3]| json!({"key": key, "start": start, "stop": stop, "step": step});
+    run_optimization(&TableHost::market(), &grid(extra, fast, slow), Some(2)).unwrap()
+}
+
+fn base(extra: Value) -> Value {
     let mut base = json!({
         "symbol": "AAPL", "strategy": "ma_cross", "params": {"fast": 10, "slow": 60},
         "start": "2015-01-01", "end": "2020-12-31",
     });
     base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-    let req = json!({"base": base, "x": axis("fast", fast), "y": slow.map(|s| axis("slow", s)), "metric": "sharpe"});
-    run_optimization(&TableHost::market(), &OptimizeRequest::parse(&req).unwrap(), Some(2)).unwrap()
+    base
+}
+
+fn grid(extra: Value, fast: [i64; 3], slow: Option<[i64; 3]>) -> OptimizeRequest {
+    let axis =
+        |key: &str, [start, stop, step]: [i64; 3]| json!({"key": key, "start": start, "stop": stop, "step": step});
+    let slow = slow.map(|s| axis("slow", s));
+    OptimizeRequest::parse(&json!({"base": base(extra), "x": axis("fast", fast), "y": slow, "metric": "sharpe"}))
+        .unwrap()
 }
 
 fn stats(sharpe: f64, bars: usize, skewness: f64, kurtosis: f64) -> ReturnStats {
@@ -65,7 +80,7 @@ fn deflated_sharpe_matches_the_reference_case() {
     let bars = d.min_bars.unwrap() as usize;
     let at = |n| deflated_sharpe(&ReturnStats { bars: n, ..best.clone() }, 100, 0.25 / year).unwrap().probability;
     assert!(at(bars) >= 0.95 && at(bars - 1) < 0.95);
-    let v = d.to_json(year);
+    let v = d.to_json(year, 0);
     approx!(v["sharpe"].as_f64().unwrap(), 1.5);
     approx!(v["min_track_record_years"].as_f64().unwrap(), bars as f64 / year);
 }
@@ -82,7 +97,7 @@ fn deflated_sharpe_is_undefined_without_enough_evidence() {
     // A Sharpe ratio that is not above the luck of the search never gets there.
     let unlucky = deflate(&stats(0.01, 500, 0.0, 3.0), &[-0.3, 0.0, 0.3]).unwrap();
     assert!(unlucky.probability < 0.5 && unlucky.min_bars.is_none());
-    assert_eq!(unlucky.to_json(252.0)["min_track_record_bars"], Value::Null);
+    assert_eq!(unlucky.to_json(252.0, 0)["min_track_record_bars"], Value::Null);
 }
 
 #[test]
@@ -255,4 +270,139 @@ fn pbo_only_uses_in_sample_bars() {
     let out = optimize(json!({"oos_mode": "ratio", "oos_ratio": 0.3}), [5, 25, 5], Some([30, 80, 10]));
     let cut = out["split"]["index"].as_u64().unwrap();
     assert_eq!(out["pbo"]["bars"], json!((cut - 1) / 16 * 16));
+}
+
+// ---------------------------------------------------------------------- trials
+
+/// Synthetic candles and a counter of trials in memory.
+#[derive(Default)]
+struct Counter {
+    trials: Mutex<Vec<(Scope, Trial)>>,
+    broken: bool,
+}
+
+impl Counter {
+    fn optimize(&self, extra: Value, fast: [i64; 3], slow: [i64; 3]) -> Value {
+        run_optimization(self, &grid(extra, fast, Some(slow)), None).unwrap()
+    }
+
+    fn backtest(&self, extra: Value) -> Trial {
+        let req = BacktestRequest::parse(&base(extra)).unwrap();
+        let result = run_backtest(self, &req).unwrap();
+        of_backtest(self, &req, &result).unwrap().unwrap()
+    }
+}
+
+impl Host for Counter {
+    fn candles(&self, query: &Query<'_>, log: &RunLog) -> backaxis_engine::Result<Frame> {
+        TableHost::market().candles(query, log)
+    }
+
+    fn trials(&self, scope: &Scope) -> backaxis_engine::Result<Vec<Trial>> {
+        if self.broken {
+            return Err(Error::data("disk full"));
+        }
+        Ok(self.trials.lock().unwrap().iter().filter(|t| t.0 == *scope).map(|t| t.1.clone()).collect())
+    }
+
+    fn record_trials(&self, scope: &Scope, trials: &[Trial]) -> backaxis_engine::Result<()> {
+        let mut all = self.trials.lock().unwrap();
+        for t in trials {
+            all.retain(|x| x.0 != *scope || x.1.combination != t.combination);
+            all.push((scope.clone(), t.clone()));
+        }
+        if self.broken {
+            return Err(Error::data("disk full"));
+        }
+        Ok(())
+    }
+}
+
+fn counts(out: &Value) -> [u64; 3] {
+    ["trials", "run_trials", "previous_trials"].map(|k| out["dsr"][k].as_u64().unwrap())
+}
+
+#[test]
+fn the_deflated_sharpe_counts_earlier_trials_once() {
+    let host = Counter::default();
+    let first = host.optimize(json!({}), [5, 25, 5], [30, 50, 10]);
+    assert_eq!(counts(&first), [15, 15, 0]);
+    assert_eq!(counts(&host.optimize(json!({}), [5, 25, 5], [30, 50, 10])), [15, 15, 0], "repeating adds nothing");
+    let more = host.optimize(json!({}), [5, 25, 5], [50, 70, 10]);
+    assert_eq!(counts(&more), [25, 15, 10]);
+    // Another strategy and other trading rules.
+    assert_eq!(counts(&host.optimize(json!({"direction": "both"}), [5, 25, 5], [30, 50, 10])), [40, 15, 25]);
+    assert_eq!(counts(&host.optimize(json!({"timeframe": "1wk"}), [5, 25, 5], [30, 50, 10])), [15, 15, 0]);
+    // The Sharpe ratios of the history are part of the variance.
+    let sharpes: Vec<f64> = host.trials.lock().unwrap().iter().map(|t| t.1.sharpe).collect();
+    assert_eq!(sharpes.len(), 55);
+}
+
+#[test]
+fn values_that_round_to_the_same_parameter_are_one_trial() {
+    let repeated = Counter::default();
+    assert_eq!(counts(&repeated.optimize(json!({}), [5, 25, 5], [30, 50, 10]))[0], 15);
+    let trial = repeated.backtest(json!({"params": {"fast": 10.0, "slow": 40}}));
+    let known = repeated.trials.lock().unwrap().iter().find(|t| t.1.combination == trial.combination).cloned();
+    assert!((known.expect("the cell of the grid").1.sharpe - trial.sharpe).abs() < 1e-12);
+}
+
+#[test]
+fn only_parameters_and_trading_rules_make_another_combination() {
+    let host = Counter::default();
+    let trial = host.backtest(json!({}));
+    for same in [
+        json!({"commission_pct": 1.0, "slippage_pct": 0.5, "spread_pct": 0.1}),
+        json!({"initial_capital": 5000, "label": "x", "oos_mode": "ratio", "benchmark": "QQQ"}),
+        json!({"start": "2016-01-01"}),
+        json!({"stop_loss_pct": 0, "params": {"fast": 10.0, "slow": 60, "ma_type": "sma"}}),
+    ] {
+        assert_eq!(host.backtest(same.clone()).combination, trial.combination, "{same}");
+    }
+    for other in [
+        json!({"params": {"fast": 21}}),
+        json!({"stop_loss_pct": 5}),
+        json!({"direction": "both"}),
+        json!({"sizing": "risk"}),
+    ] {
+        assert_ne!(host.backtest(other.clone()).combination, trial.combination, "{other}");
+    }
+    // With a split only the in-sample bars count, as in a grid.
+    let split = json!({"oos_mode": "ratio", "oos_ratio": 0.3, "params": {"fast": 10, "slow": 40}});
+    let trial = host.backtest(split.clone());
+    assert_ne!(trial.sharpe, host.backtest(json!({"params": {"fast": 10, "slow": 40}})).sharpe);
+    host.optimize(split, [5, 25, 5], [30, 50, 10]);
+    let cell = host.trials.lock().unwrap().iter().find(|t| t.1.combination == trial.combination).cloned().unwrap();
+    assert!((cell.1.sharpe - trial.sharpe).abs() < 1e-12);
+}
+
+#[test]
+fn builder_rules_identify_their_combination_and_names_do_not() {
+    let host = Counter::default();
+    let run = |name: &str, period: i64| {
+        let operand = |p: i64| json!({"kind": "indicator", "name": "sma", "params": {"period": p}});
+        let rule = json!({"type": "rule", "left": operand(period), "cmp": "crosses_above", "right": operand(40)});
+        let spec = json!({"name": name, "long_entry": {"type": "group", "op": "and", "rules": [rule]}});
+        host.backtest(json!({"strategy": "custom:1", "params": {}, "custom_spec": spec})).combination
+    };
+    assert_eq!(run("a", 10), run("b", 10));
+    assert_ne!(run("a", 10), run("a", 11));
+}
+
+#[test]
+fn a_broken_counter_only_warns() {
+    let host = Counter { broken: true, ..Counter::default() };
+    let out = host.optimize(json!({}), [5, 25, 5], [30, 50, 10]);
+    assert_eq!(counts(&out), [15, 15, 0]);
+    let log = out["log"].to_string();
+    assert!(log.contains("could not be read: disk full") && log.contains("could not be updated: disk full"), "{log}");
+}
+
+#[test]
+fn a_cancelled_optimization_counts_nothing() {
+    let (host, jobs) = (Counter::default(), JobManager::default());
+    jobs.cancel("a");
+    let req = grid(json!({}), [5, 25, 5], Some([30, 50, 10]));
+    assert!(jobs.run("optimize", "a", || run_optimization(&host, &req, None)).is_err());
+    assert!(host.trials.lock().unwrap().is_empty());
 }

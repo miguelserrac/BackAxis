@@ -8,6 +8,7 @@ use crate::error::Result;
 use crate::frame::Frame;
 use crate::logbook::RunLog;
 use crate::strategies::{self, Strategy};
+use crate::trials::{Scope, Trial};
 
 /// Limit of a candle request.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -50,6 +51,16 @@ pub trait Host: Send + Sync {
             Some(spec) if id.starts_with("custom:") => builder::compile(spec, id),
             _ => Err(strategies::unknown(id)),
         }
+    }
+
+    /// Combinations already tried, without repetitions.
+    fn trials(&self, _scope: &Scope) -> Result<Vec<Trial>> {
+        Ok(vec![])
+    }
+
+    /// Adds combinations to those tried. One that was already there keeps its last result.
+    fn record_trials(&self, _scope: &Scope, _trials: &[Trial]) -> Result<()> {
+        Ok(())
     }
 }
 

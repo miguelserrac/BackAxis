@@ -1,6 +1,7 @@
 //! Grid search over strategy parameters on all the cores. Results do not depend on the number
 //! of threads: every cell is independent and they are collected in order.
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use rayon::prelude::*;
@@ -21,6 +22,7 @@ use crate::num::py_round;
 use crate::overfitting::{deflate, pbo, ReturnStats};
 use crate::schemas::{GridAxis, OptimizeRequest};
 use crate::strategies::{Params, Strategy, StrategyCtx};
+use crate::trials::{Rules, Scope, Trial};
 use crate::{calendar, tr};
 
 pub const MAX_COMBINATIONS: usize = 2500;
@@ -234,10 +236,32 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
 
     let ranking = ranking_metric(&req.metric);
     let best = best_cell(&cells, ranking);
-    let stats: Vec<&ReturnStats> = cells.iter().filter_map(|c| c.returns.as_ref()).collect();
-    let sharpes: Vec<f64> = stats.iter().filter_map(|s| s.sharpe).collect();
+    // Cells that round to the same parameters are one combination.
+    let rules = Rules::new(&prep.strategy, base)?;
+    let mut stats: Vec<&ReturnStats> = Vec::new();
+    let mut tried: HashMap<String, Option<f64>> = HashMap::new();
+    let mut run_trials: Vec<Trial> = Vec::new();
+    for c in &cells {
+        let Some(s) = &c.returns else { continue };
+        let combination = rules.combination(&prep.strategy.resolve_params(&c.params)?);
+        if tried.insert(combination.clone(), s.sharpe).is_none() {
+            stats.push(s);
+            run_trials.extend(s.sharpe.map(|sharpe| Trial { combination, sharpe }));
+        }
+    }
+    let scope = Scope::of(base);
+    let mut earlier = host.trials(&scope).unwrap_or_else(|e| {
+        log.warn(tr!("The trial counter could not be read: {error}", error = e));
+        vec![]
+    });
+    earlier.retain(|t| !tried.contains_key(&t.combination));
+    let sharpes: Vec<f64> = run_trials.iter().chain(&earlier).map(|t| t.sharpe).collect();
     let dsr = best.and_then(|c| deflate(c.returns.as_ref()?, &sharpes));
     let pbo = pbo(&stats, cut.unwrap_or(ts.len()) - 1, worker_count(max_workers))?;
+    // Only now: a cancelled search shows no results.
+    if let Err(e) = host.record_trials(&scope, &run_trials) {
+        log.warn(tr!("The trial counter could not be updated: {error}", error = e));
+    }
     let describe = |c: &Cell| {
         let mut out = Map::new();
         out.insert("x".into(), c.params[axes.x.0].clone());
@@ -259,7 +283,7 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
         "metric": ranking,
         "cells": cells.iter().map(describe).collect::<Vec<_>>(),
         "best": best.map(describe),
-        "dsr": dsr.map(|d| d.to_json(prep.ppy)),
+        "dsr": dsr.map(|d| d.to_json(prep.ppy, earlier.len())),
         "pbo": pbo.map(|p| p.to_json()),
         "base_params": prep.params,
         "elapsed_ms": t0.elapsed().as_secs_f64() * 1000.0,

@@ -14,6 +14,7 @@ import type { CellMetrics, GridAxis, OptimizeCell, OptimizeResult, WalkForwardRe
 import { buildRequest, useApp } from "../store/app";
 import { PopOutButton } from "../components/windows/PopOutButton";
 import { JobProgress } from "../components/ui/JobProgress";
+import { TrialCounter } from "../components/optimize/TrialCounter";
 import { SkillPanel } from "../components/optimize/SkillPanel";
 import { useJob } from "../hooks/useJob";
 import { LONG_RUN_MS } from "../lib/constants";
@@ -360,6 +361,7 @@ export function OptimizeView() {
               {mode === "wfa" && <span className="font-normal text-ink-3"> × {folds}</span>}
             </span>
           </div>
+          {mode === "grid" && <TrialCounter />}
           <Button variant="primary" className="w-full" icon={<Play className="h-3 w-3" fill="currentColor" />} loading={running} disabled={engine !== "online" || combos === 0 || combos > 2500} onClick={run}>
             {mode === "grid" ? t("optimize.run") : t("optimizePro.runWfa")}
           </Button>

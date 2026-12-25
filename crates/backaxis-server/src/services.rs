@@ -4,8 +4,10 @@ use backaxis_engine::frame::Frame;
 use backaxis_engine::host::{Host, Query};
 use backaxis_engine::logbook::RunLog;
 use backaxis_engine::repro::{data_hash, same_candles, tolerant_fingerprint};
+use backaxis_engine::schemas::BacktestRequest;
 use backaxis_engine::strategies::{self, Strategy, STRATEGIES};
-use backaxis_engine::{builder, Result};
+use backaxis_engine::trials::{self, Scope, Trial};
+use backaxis_engine::{backtest, builder, Result};
 use serde_json::{json, Value};
 
 use crate::data::market::MarketData;
@@ -25,6 +27,17 @@ impl Services {
 
     pub fn store(&self) -> &Store {
         self.market.store()
+    }
+
+    /// A backtest asked for by the user, which counts as a trial.
+    pub fn backtest(&self, req: &BacktestRequest) -> Result<Value> {
+        let result = backtest::run_backtest(self, req)?;
+        let counted = trials::of_backtest(self, req, &result)
+            .and_then(|trial| self.record_trials(&Scope::of(req), trial.as_slice()));
+        if let Err(e) = counted {
+            log::warn!("The trial counter could not be updated: {e}");
+        }
+        Ok(result)
     }
 
     /// Every strategy: built-in, Python plugins and those of the Strategy Builder.
@@ -82,5 +95,13 @@ impl Host for Services {
         }
         let row = number.parse().ok().map(|n| self.store().get_custom_strategy(n)).transpose()?.flatten();
         builder::compile(&row.ok_or_else(|| strategies::unknown(id))?["spec"], id)
+    }
+
+    fn trials(&self, scope: &Scope) -> Result<Vec<Trial>> {
+        self.store().list_trials(scope)
+    }
+
+    fn record_trials(&self, scope: &Scope, trials: &[Trial]) -> Result<()> {
+        self.store().save_trials(scope, trials)
     }
 }

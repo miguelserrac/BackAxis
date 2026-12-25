@@ -400,7 +400,7 @@ export const esPro: DictionaryPro = {
     presetSaved: "Perfil guardado",
     autoAdjusted: "Ajuste automático para {cls}: taker {taker} % · spread {spread} % · deslizamiento {slip} %",
     backup: "Copia de seguridad",
-    backupHint: "Ajustes, perfiles, espacio de trabajo, estrategias del constructor, listas y snapshots en un único archivo JSON.",
+    backupHint: "Ajustes, perfiles, espacio de trabajo, estrategias del constructor, listas, snapshots y contador de intentos en un único archivo JSON.",
     exportBackup: "Exportar copia",
     importBackup: "Importar copia",
     replace: "Reemplazar los datos existentes",

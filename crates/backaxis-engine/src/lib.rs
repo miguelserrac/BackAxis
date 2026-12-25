@@ -32,6 +32,7 @@ pub mod schemas;
 pub mod strategies;
 pub mod studies;
 pub mod timeframe;
+pub mod trials;
 pub mod validate;
 pub mod walkforward;
 pub mod window;

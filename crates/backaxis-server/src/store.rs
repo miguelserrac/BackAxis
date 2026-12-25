@@ -1,4 +1,5 @@
-//! SQLite persistence: candle cache, snapshots, strategies, watchlists, paper trades and settings.
+//! SQLite persistence: candle cache, snapshots, strategies, watchlists, paper trades, trials and
+//! settings.
 //!
 //! Candles are stored with UTC timestamps in seconds. Each (symbol, timeframe) pair keeps the date
 //! range that was already requested from the provider, so later requests download only what is
@@ -7,7 +8,7 @@
 //! Every connection runs in WAL mode with a 10 s busy timeout. Writes go through one lock per
 //! database file and `BEGIN IMMEDIATE`, so readers never block and writers queue instead of failing.
 //!
-//! The file is the one the Python releases used (schema version 4). Before migrating an older one a
+//! The Python releases used the same file up to schema version 4. Before migrating an older one a
 //! consistent copy is written next to it (`<name>.bak-v<old>-<timestamp>`); the last three are kept.
 
 use std::collections::{BTreeSet, HashMap};
@@ -17,6 +18,7 @@ use std::time::Duration;
 
 use backaxis_engine::assets::{PRICE_RETURN, TOTAL_RETURN};
 use backaxis_engine::frame::Frame;
+use backaxis_engine::trials::{Scope, Trial};
 use backaxis_engine::{calendar, Error, Result};
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
@@ -24,10 +26,17 @@ use serde_json::{json, Map, Value};
 
 use crate::config::DEFAULT_SETTINGS;
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKUPS_KEPT: usize = 3;
 const PRICE_RETURN_SUFFIX: &str = "#PR";
+
+const TRIAL_FIELDS: [&str; 6] = ["symbol", "timeframe", "strategy", "combination", "sharpe", "updated_at"];
+/// The most recent result of a combination is the one that stays.
+const UPSERT_TRIAL: &str = "INSERT INTO trials (symbol, timeframe, strategy, combination, sharpe, updated_at) \
+     VALUES (?,?,?,?,?,?) \
+     ON CONFLICT DO UPDATE SET sharpe=excluded.sharpe, updated_at=excluded.updated_at \
+     WHERE excluded.updated_at >= updated_at";
 
 /// Schema version 1. Later versions are reached with [`migrate`].
 pub const SCHEMA: &str = "
@@ -107,6 +116,18 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     updated_at          INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS paper_trades_symbol ON paper_trades (symbol);
+";
+
+const SCHEMA_V5: &str = "
+CREATE TABLE IF NOT EXISTS trials (
+    symbol      TEXT    NOT NULL,
+    timeframe   TEXT    NOT NULL,
+    strategy    TEXT    NOT NULL,
+    combination TEXT    NOT NULL,
+    sharpe      REAL    NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (symbol, timeframe, strategy, combination)
+) WITHOUT ROWID;
 ";
 
 pub const PAPER_FIELDS: [&str; 17] = [
@@ -324,6 +345,9 @@ fn migrate(con: &Connection) -> Result<()> {
     if version < 4 {
         add("backtests", "repro", "'{}'")?;
         con.execute_batch(SCHEMA_V4).map_err(sql)?;
+    }
+    if version < 5 {
+        con.execute_batch(SCHEMA_V5).map_err(sql)?;
     }
     if version != SCHEMA_VERSION {
         con.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(sql)?;
@@ -576,6 +600,7 @@ impl Store {
             "candles": count("SELECT COUNT(*) FROM candles")?,
             "snapshots": count("SELECT COUNT(*) FROM backtests")?,
             "paper_trades": count("SELECT COUNT(*) FROM paper_trades")?,
+            "trials": count("SELECT COUNT(*) FROM trials")?,
             "db_size_bytes": self.file_size(),
             "backups": names.collect::<Value>(),
         }))
@@ -767,6 +792,57 @@ impl Store {
         self.delete("watchlists", id)
     }
 
+    // --------------------------------------------------------------- trials
+
+    pub fn list_trials(&self, scope: &Scope) -> Result<Vec<Trial>> {
+        self.rows(
+            "SELECT combination, sharpe FROM trials WHERE symbol=? AND timeframe=? AND strategy=? ORDER BY combination",
+            params![scope.symbol, scope.timeframe, scope.strategy],
+            |r| Ok(Trial { combination: r.get(0)?, sharpe: r.get(1)? }),
+        )
+    }
+
+    pub fn count_trials(&self, scope: &Scope) -> Result<i64> {
+        self.connect()?
+            .query_row(
+                "SELECT COUNT(*) FROM trials WHERE symbol=? AND timeframe=? AND strategy=?",
+                params![scope.symbol, scope.timeframe, scope.strategy],
+                |r| r.get(0),
+            )
+            .map_err(sql)
+    }
+
+    pub fn save_trials(&self, scope: &Scope, trials: &[Trial]) -> Result<()> {
+        if trials.is_empty() {
+            return Ok(());
+        }
+        let now = calendar::now();
+        self.write(|con| {
+            let mut q = con.prepare(UPSERT_TRIAL)?;
+            for t in trials {
+                q.execute(params![scope.symbol, scope.timeframe, scope.strategy, t.combination, t.sharpe, now])?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn delete_trials(&self, scope: &Scope) -> Result<usize> {
+        self.write(|con| {
+            con.execute(
+                "DELETE FROM trials WHERE symbol=? AND timeframe=? AND strategy=?",
+                params![scope.symbol, scope.timeframe, scope.strategy],
+            )
+        })
+    }
+
+    fn export_trials(&self) -> Result<Vec<Value>> {
+        let query =
+            format!("SELECT {} FROM trials ORDER BY symbol, timeframe, strategy, combination", TRIAL_FIELDS.join(", "));
+        self.rows(&query, [], |r| {
+            TRIAL_FIELDS.iter().enumerate().map(|(i, k)| Ok((k.to_string(), cell(r.get_ref(i)?)))).collect()
+        })
+    }
+
     // --------------------------------------------------------------- backup
 
     pub fn export_backup(&self) -> Result<Value> {
@@ -780,10 +856,11 @@ impl Store {
             "schema": SCHEMA_VERSION,
             "created_at": calendar::now(),
             "settings": self.get_settings()?,
-            "custom_strategies": pick(self.list_custom_strategies()?, &["name", "spec"]),
+            "custom_strategies": pick(self.list_custom_strategies()?, &["id", "name", "spec"]),
             "watchlists": pick(self.list_watchlists()?, &["name", "symbols"]),
             "snapshots": pick(self.list_backtests(true)?, &snapshot),
             "paper_trades": pick(self.list_paper_trades()?, &PAPER_FIELDS),
+            "trials": self.export_trials()?,
         }))
     }
 
@@ -801,9 +878,18 @@ impl Store {
         for key in ["custom_strategies", "watchlists", "snapshots"] {
             list(key).iter().try_for_each(|v| name(v).map(drop))?;
         }
+        let mut trials = Vec::new();
+        for t in list("trials") {
+            let text = |k: &str| t[k].as_str().map(str::to_string);
+            let row = || {
+                let key = [text("symbol")?, text("timeframe")?, text("strategy")?, text("combination")?];
+                Some((key, t["sharpe"].as_f64()?, t["updated_at"].as_i64()?))
+            };
+            trials.push(row().ok_or_else(|| Error::value("Not a BackAxis backup file"))?);
+        }
         if replace {
             self.write(|con| {
-                for table in ["custom_strategies", "watchlists", "backtests", "paper_trades"] {
+                for table in ["custom_strategies", "watchlists", "backtests", "paper_trades", "trials"] {
                     con.execute(&format!("DELETE FROM {table}"), [])?;
                 }
                 Ok(())
@@ -812,9 +898,21 @@ impl Store {
         if let Some(settings) = data["settings"].as_object() {
             self.update_settings(settings)?;
         }
+        // Restored strategies get another id, which their trials follow.
+        let mut ids: HashMap<String, String> = HashMap::new();
         for c in list("custom_strategies") {
-            self.save_custom_strategy(&name(c)?, &c["spec"], None)?;
+            let id = self.save_custom_strategy(&name(c)?, &c["spec"], None)?;
+            ids.insert(format!("custom:{}", c["id"]), format!("custom:{id}"));
         }
+        trials.retain(|t| !t.0[2].starts_with("custom:") || ids.contains_key(&t.0[2]));
+        self.write(|con| {
+            let mut q = con.prepare(UPSERT_TRIAL)?;
+            for ([symbol, timeframe, strategy, combination], sharpe, updated_at) in &trials {
+                let strategy = ids.get(strategy).unwrap_or(strategy);
+                q.execute(params![symbol, timeframe, strategy, combination, sharpe, updated_at])?;
+            }
+            Ok(())
+        })?;
         for w in list("watchlists") {
             let symbols = w["symbols"].as_array().into_iter().flatten().filter_map(Value::as_str);
             self.save_watchlist(&name(w)?, &symbols.map(str::to_string).collect::<Vec<_>>(), None)?;
@@ -843,6 +941,7 @@ impl Store {
             "watchlists": list("watchlists").len(),
             "snapshots": list("snapshots").len(),
             "paper_trades": list("paper_trades").len(),
+            "trials": trials.len(),
         }))
     }
 
