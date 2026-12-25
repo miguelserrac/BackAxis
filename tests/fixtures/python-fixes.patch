@@ -1,0 +1,323 @@
+diff --git a/backend/backaxis/data/providers.py b/backend/backaxis/data/providers.py
+index 39d07bd..bd9574a 100644
+--- a/backend/backaxis/data/providers.py
++++ b/backend/backaxis/data/providers.py
+@@ -203,6 +203,9 @@ def fetch_ccxt(
+     for name in candidates:
+         try:
+             ex = factory(name)
++            if name == "bitstamp" and timeframe == "1wk":  # ccxt asks for bars of three days
++                import ccxt
++                raise ccxt.NotSupported("bitstamp has no weekly candles")
+             rows: list[list[float]] = []
+             since = start_ms
+             step_ms = TIMEFRAMES[timeframe] * 1000
+@@ -251,6 +254,13 @@ def parse_csv(content: str) -> pd.DataFrame:
+     """Parse a user CSV with a date column and OHLC(V) columns (case-insensitive)."""
+     try:
+         df = pd.read_csv(io.StringIO(content), sep=None, engine="python")
++        if not isinstance(df.index, pd.RangeIndex):  # longer rows than the header
++            head = [str(c) for c in df.columns]
++            extra = df.index.nlevels
++            whole = pd.read_csv(io.StringIO(content), sep=None, engine="python", header=None, skiprows=1,
++                                names=head + [f"\0{k}" for k in range(extra)], index_col=False)
++            if whole.iloc[:, len(head):].isna().all(axis=None):  # only empty cells at the end
++                df = whole.iloc[:, :len(head)]
+     except Exception as exc:
+         raise DataError(tr("Could not read CSV: {error}", error=exc)) from exc
+     cols = {c.lower().strip(): c for c in df.columns}
+@@ -261,6 +271,9 @@ def parse_csv(content: str) -> pd.DataFrame:
+     if missing:
+         raise DataError(tr("CSV is missing columns: {columns}", columns=", ".join(missing)))
+     raw_dates = df[date_col]
++    texts = raw_dates.dropna().astype(str)
++    if len(texts) and texts.str.fullmatch(r"(19|20)\d{6}").all():
++        raw_dates = pd.to_datetime(raw_dates.astype(str), format="%Y%m%d", errors="coerce")
+     if pd.api.types.is_numeric_dtype(raw_dates):
+         unit = "ms" if raw_dates.abs().max() > 1e11 else "s"
+         idx = pd.to_datetime(raw_dates, unit=unit, utc=True)
+diff --git a/backend/backaxis/engine/events.py b/backend/backaxis/engine/events.py
+index 3dd8646..7d2ab2e 100644
+--- a/backend/backaxis/engine/events.py
++++ b/backend/backaxis/engine/events.py
+@@ -149,8 +149,9 @@ def simulate_events(
+ 
+     def fill_price(raw: float, side: int, i: int) -> float:
+         slip = cfg.slippage
+-        if cfg.slippage_mode == "atr" and not math.isnan(atr[i]) and raw > 0:
+-            slip = cfg.slippage_atr * atr[i] / raw
++        # The range of the execution bar is unknown when the order fills.
++        if cfg.slippage_mode == "atr" and i > 0 and not math.isnan(atr[i - 1]) and raw > 0:
++            slip = cfg.slippage_atr * atr[i - 1] / raw
+         return raw * (1.0 + side * (half_spread + slip))
+ 
+     def fee(notional: float, is_maker: bool) -> float:
+@@ -161,6 +162,8 @@ def simulate_events(
+ 
+     def close_lot(lot: _Lot, qty: float, raw: float, i: int, reason: str, partial: bool = False) -> None:
+         nonlocal cash, cooldown_until, consec_losses, pause_until, wins_sum, losses_sum, wins_n, losses_n
++        excursion = (raw / lot.ref - 1.0) * lot.dir
++        lot.mae, lot.mfe = min(lot.mae, excursion), max(lot.mfe, excursion)
+         qty = min(qty, lot.qty)
+         px = fill_price(raw, -lot.dir, i)
+         notional = qty * px
+@@ -257,11 +260,11 @@ def simulate_events(
+     for i in range(n):
+         # ------------------------------------------------------------ 1. open
+         for d in (1, -1):
+-            if exit_flag[d]:
++            if exit_flag[d] and not math.isnan(o[i]):
+                 for lot in [l for l in lots if l.dir == d]:
+                     close_lot(lot, lot.qty, o[i], i, "Signal")
+                 exit_flag[d] = False
+-        for lot in [l for l in lots if l.time_exit]:
++        for lot in [l for l in lots if l.time_exit and not math.isnan(o[i])]:
+             close_lot(lot, lot.qty, o[i], i, "Time stop")
+ 
+         keep: list[dict] = []
+@@ -328,7 +331,7 @@ def simulate_events(
+         for lot in list(lots):
+             d = lot.dir
+             first = lot.entry_idx == i
+-            # excursions of this bar; clamped to the fill if the trade exits here
++            # excursions of this bar, inside the levels that close the lot
+             bar_mae = ((lo[i] if d == 1 else h[i]) / lot.ref - 1.0) * d
+             bar_mfe = ((h[i] if d == 1 else lo[i]) / lot.ref - 1.0) * d
+             stops = [x for x in (lot.sl, lot.trail) if x is not None]
+@@ -336,11 +339,12 @@ def simulate_events(
+             trail_binding = stop is not None and lot.trail is not None and stop == lot.trail and (lot.sl is None or lot.trail != lot.sl)
+             stop_reason = "Trailing stop" if trail_binding else ("Break-even" if lot.be_done and stop == lot.sl else "Stop-Loss")
+             hit = None
++            at_open = False
+             stop_after = False  # targets fill first in this bar, then the remainder may stop out
+             if stop is not None and not first and (o[i] - stop) * d <= 0:
+-                hit = (o[i], stop_reason)
++                hit, at_open = (o[i], stop_reason), True
+             elif lot.tp is not None and not first and (o[i] - lot.tp) * d >= 0:
+-                hit = (o[i], "Take-Profit")
++                hit, at_open = (o[i], "Take-Profit"), True
+             elif stop is not None and ((lo[i] if d == 1 else h[i]) - stop) * d <= 0:
+                 tp1_pending = lot.tp1 is not None and not lot.tp1_done
+                 fav = lot.tp1 if tp1_pending else lot.tp
+@@ -357,14 +361,18 @@ def simulate_events(
+                         hit = (stop, stop_reason)
+                     else:
+                         stop_after = True
++            targets = [lot.tp]
++            if lot.tp1 is not None and not lot.tp1_done and (hit is not None or lot.qty0 * cfg.scale_out_fraction >= lot.qty - 1e-12):
++                targets.append(o[i] if not first and (o[i] - lot.tp1) * d >= 0 else lot.tp1)
++            if stop is not None:
++                bar_mae = max(bar_mae, (stop / lot.ref - 1.0) * d)
++            for level in targets:
++                if level is not None:
++                    bar_mfe = min(bar_mfe, (level / lot.ref - 1.0) * d)
+             if hit is not None:
+-                excursion = (hit[0] / lot.ref - 1.0) * d
+-                if hit[1] == "Take-Profit":
+-                    bar_mfe = min(bar_mfe, excursion)
+-                else:
+-                    bar_mae = max(bar_mae, excursion)
+-                lot.mae = min(lot.mae, bar_mae)
+-                lot.mfe = max(lot.mfe, bar_mfe)
++                if not at_open:
++                    lot.mae = min(lot.mae, bar_mae)
++                    lot.mfe = max(lot.mfe, bar_mfe)
+                 close_lot(lot, lot.qty, hit[0], i, hit[1])
+                 continue
+             lot.mae = min(lot.mae, bar_mae)
+@@ -380,7 +388,6 @@ def simulate_events(
+                 close_lot(lot, lot.qty, lot.tp, i, "Take-Profit")
+                 continue
+             if stop_after and lot in lots:
+-                lot.mae = min(lot.mae, (stop / lot.ref - 1.0) * d)
+                 close_lot(lot, lot.qty, stop, i, stop_reason)
+ 
+         # ----------------------------------------------------------- 3. close
+diff --git a/backend/backaxis/engine/fast.py b/backend/backaxis/engine/fast.py
+index a52c7ae..82a55c1 100644
+--- a/backend/backaxis/engine/fast.py
++++ b/backend/backaxis/engine/fast.py
+@@ -139,6 +139,9 @@ def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: E
+             break
+ 
+         raw_entry = o[ei]
++        if np.isnan(raw_entry):  # no price to buy at: the order is dropped
++            next_signal_bar = sig_bar + 1
++            continue
+         fill_entry = raw_entry * (1.0 + slip)
+         budget = cash * size
+         if budget <= 0 or fill_entry <= 0:
+@@ -152,11 +155,15 @@ def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: E
+         # First exit signal evaluated at a close on/after the entry bar.
+         m = np.searchsorted(exit_bars, ei)
+         signal_exit_bar = int(exit_bars[m]) + 1 if m < len(exit_bars) else n
++        while signal_exit_bar < n and np.isnan(o[signal_exit_bar]):  # sold at the next open with a price
++            signal_exit_bar += 1
+         if signal_exit_bar >= n:
+             signal_exit_bar = n  # no executable exit signal → hold to the end
+         last_check = min(signal_exit_bar, n) - 1  # bars where stops can trigger (inclusive)
+ 
+         exit_bar, exit_raw, reason = None, None, None
++        at_open = False
++        sl_px, tp_px = -np.inf, np.inf
+         if (sl or tp) and last_check >= ei:
+             seg_lo = lo[ei : last_check + 1]
+             seg_hi = h[ei : last_check + 1]
+@@ -168,9 +175,9 @@ def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: E
+                 b = ei + j
+                 bar_open = o[b]
+                 if b > ei and bar_open <= sl_px:
+-                    exit_raw, reason = bar_open, "Stop-Loss"
++                    exit_raw, reason, at_open = bar_open, "Stop-Loss", True
+                 elif b > ei and bar_open >= tp_px:
+-                    exit_raw, reason = bar_open, "Take-Profit"
++                    exit_raw, reason, at_open = bar_open, "Take-Profit", True
+                 elif seg_lo[j] <= sl_px and seg_hi[j] >= tp_px:
+                     nxt = int(ts[b + 1]) if b + 1 < n else None
+                     if decide(stats, resolver, int(ts[b]), nxt, sl_px, tp_px, 1) == STOP_FIRST:
+@@ -185,7 +192,7 @@ def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: E
+ 
+         if exit_bar is None:
+             if signal_exit_bar < n:
+-                exit_bar, exit_raw, reason = signal_exit_bar, o[signal_exit_bar], "Signal"
++                exit_bar, exit_raw, reason, at_open = signal_exit_bar, o[signal_exit_bar], "Signal", True
+             else:
+                 exit_bar, exit_raw, reason = n - 1, c[n - 1], "End of data"
+ 
+@@ -195,10 +202,14 @@ def simulate_fast(df: pd.DataFrame, entries: pd.Series, exits: pd.Series, cfg: E
+         cash += proceeds - exit_fee
+         pnl = (proceeds - exit_fee) - cost
+ 
+-        win_lo = float(lo[ei : exit_bar + 1].min())
+-        win_hi = float(h[ei : exit_bar + 1].max())
+-        if reason in ("Stop-Loss", "Take-Profit"):
+-            win_lo, win_hi = max(win_lo, min(exit_raw, raw_entry)), min(win_hi, max(exit_raw, raw_entry))
++        # Prices reached while the trade was open: the exit bar only counts up to its levels, and
++        # not at all, except for its open, when the trade leaves there.
++        seen_lo, seen_hi = list(lo[ei:exit_bar]), list(h[ei:exit_bar])
++        if not at_open:
++            seen_lo.append(max(lo[exit_bar], sl_px))
++            seen_hi.append(min(h[exit_bar], tp_px))
++        win_lo = float(np.nanmin([raw_entry, exit_raw, *seen_lo]))
++        win_hi = float(np.nanmax([raw_entry, exit_raw, *seen_hi]))
+         risk_unit = raw_entry * sl if sl else None
+         shares_at_close[ei:exit_bar] = shares
+         cash_events[ei] = cash_after_entry
+diff --git a/backend/backaxis/i18n.py b/backend/backaxis/i18n.py
+index ec40e24..924349e 100644
+--- a/backend/backaxis/i18n.py
++++ b/backend/backaxis/i18n.py
+@@ -79,7 +79,7 @@ ES: dict[str, str] = {
+     "Fold {k}: no valid parameter combination": "Ventana {k}: ninguna combinación de parámetros válida",
+     "Fold {k}: best {params} · IS {metric} {is_v} · OOS {oos_v}": "Ventana {k}: mejor {params} · IS {metric} {is_v} · OOS {oos_v}",
+     "Walk-forward produced no out-of-sample segments": "El walk-forward no ha generado tramos out-of-sample",
+-    "Walk-forward: {n} folds in {seconds}s · WFE {wfe}%": "Walk-forward: {n} ventanas en {seconds} s · WFE {wfe}%",
++    "Walk-forward: {n} folds in {seconds}s · WFE {wfe}": "Walk-forward: {n} ventanas en {seconds} s · WFE {wfe}",
+     "Not enough data for Monte Carlo": "No hay datos suficientes para Monte Carlo",
+     "Monte Carlo needs at least 5 trades": "Monte Carlo necesita al menos 5 operaciones",
+     "Monte Carlo: {n} paths · P(drawdown ≤ -{thr}%) = {p}%": "Monte Carlo: {n} trayectorias · P(drawdown ≤ -{thr}%) = {p}%",
+diff --git a/backend/backaxis/scanner.py b/backend/backaxis/scanner.py
+index c4d8901..762122c 100644
+--- a/backend/backaxis/scanner.py
++++ b/backend/backaxis/scanner.py
+@@ -141,7 +141,8 @@ def run_scan(md: MarketData, req: ScanRequest, store=None, symbols: list[str] |
+             try:
+                 ctx: dict = {}
+                 if strat.needs_benchmark:
+-                    b = md.get_candles(prof.benchmark, req.timeframe, start, None, log=slog)["close"]
++                    b = md.get_candles(str(params.get("benchmark") or prof.benchmark), req.timeframe, start, None, log=slog,
++                                       adjustment=req.price_adjustment)["close"]
+                     ctx["benchmark_close"] = b.reindex(b.index.union(df.index)).ffill().reindex(df.index)
+                 sig = strat.run(df, params, ctx)
+                 signal = classify_signal(sig, len(df) - 1, req.direction)
+diff --git a/backend/backaxis/validation.py b/backend/backaxis/validation.py
+index 7bb863c..2af78e0 100644
+--- a/backend/backaxis/validation.py
++++ b/backend/backaxis/validation.py
+@@ -53,6 +53,10 @@ def walk_forward(md: MarketData, req: WalkForwardRequest, store=None, max_worker
+     if not bounds:
+         raise ValueError(tr("Not enough data for {n} walk-forward folds", n=req.folds))
+ 
++    def cut_context(a: int, b: int) -> dict:
++        bench = prep.ctx.get("benchmark_close")
++        return prep.ctx if bench is None else prep.ctx | {"benchmark_close": bench.iloc[a:b]}
++
+     job = jobs.current()
+     if job is not None:
+         job.set_total(len(bounds) * (len(combos) + 1))
+@@ -64,7 +68,7 @@ def walk_forward(md: MarketData, req: WalkForwardRequest, store=None, max_worker
+         jobs.checkpoint()
+         train = df.iloc[tr_s:te_s]
+         # In-sample: optimize using only data available up to the end of the train window.
+-        results, mode = run_grid(train, strategy, desc, cfg, combos, prep.ctx, prep.ppy, None, max_workers, log)
++        results, mode = run_grid(train, strategy, desc, cfg, combos, cut_context(tr_s, te_s), prep.ppy, None, max_workers, log)
+         valid = [r for r in results if r["valid"] and r["metrics"].get(metric) is not None]
+         if not valid:
+             log.warn(tr("Fold {k}: no valid parameter combination", k=k))
+@@ -74,7 +78,7 @@ def walk_forward(md: MarketData, req: WalkForwardRequest, store=None, max_worker
+         # Out-of-sample: run the chosen parameters on all history up to the end of the test
+         # window (indicators warm up on past data only) and keep the test-window returns.
+         hist = df.iloc[:te_e]
+-        _, sim, _ = run_core(hist, strategy, params, cfg, prep.ctx, prep.ppy)
++        _, sim, _ = run_core(hist, strategy, params, cfg, cut_context(0, te_e), prep.ppy)
+         jobs.progress(1, f"fold {k}/{len(bounds)}")
+         seg = sim.equity.iloc[te_s - 1 : te_e]
+         r = seg.pct_change().iloc[1:]
+@@ -114,10 +118,10 @@ def walk_forward(md: MarketData, req: WalkForwardRequest, store=None, max_worker
+     metrics = compute_metrics(equity, bench, [], cfg.initial_capital, None, prep.ppy)
+     # Walk-forward efficiency: annualized OOS performance relative to annualized IS performance.
+     wfe = None
+-    if is_ann and np.mean(is_ann) != 0:
++    if is_ann and np.mean(is_ann) > 0:
+         wfe = float(np.mean(oos_ann) / np.mean(is_ann) * 100.0)
+     elapsed = time.perf_counter() - t0
+-    log.success(tr("Walk-forward: {n} folds in {seconds}s · WFE {wfe}%", n=len(folds), seconds=num(elapsed, 2), wfe=num(wfe or 0, 1)))
++    log.success(tr("Walk-forward: {n} folds in {seconds}s · WFE {wfe}", n=len(folds), seconds=num(elapsed, 2), wfe="—" if wfe is None else num(wfe, 1) + "%"))
+     return {
+         "metric": metric,
+         "mode": req.mode,
+diff --git a/tests/reference/export_fixtures.py b/tests/reference/export_fixtures.py
+index 67c598d..c2bbc37 100644
+--- a/tests/reference/export_fixtures.py
++++ b/tests/reference/export_fixtures.py
+@@ -646,6 +646,8 @@ def part_walkforward() -> None:
+         "float_params": {"base": BT | {"strategy": "bollinger", "params": {}}, "x": {"key": "std", "start": 1, "stop": 2.5, "step": 0.5}, "folds": 3, "metric": "win_rate_pct"},
+         "invalid_folds": {"base": BT, "x": {"key": "fast", "start": 90, "stop": 100, "step": 10}, "y": {"key": "slow", "start": 20, "stop": 30, "step": 10}, "folds": 2},
+         "not_enough": {"base": BT | {"symbol": "TINY", "start": "2019-01-01", "end": "2019-02-20"}, **grid, "folds": 5},
++        "dual_momentum": {"base": BT | {"strategy": "dual_momentum", "params": {"benchmark": "QQQ"}}, "x": {"key": "lookback", "start": 40, "stop": 80, "step": 20}, "folds": 3},
++        "losing_in_sample": {"base": BT | {"params": {"slow": 25}, "commission_pct": 5}, "x": grid["x"], "folds": 3},
+         "too_large": {"base": BT, "x": {"key": "fast", "start": 2, "stop": 100, "step": 1}, "y": {"key": "slow", "start": 100, "stop": 200, "step": 1}, "folds": 3},
+     }
+     out = []
+@@ -719,7 +721,8 @@ def part_scanner() -> None:
+     reqs += [{"symbols": ["DEMO:INDEX", "DEMO:CRYPTO"], "strategies": every[:2] + every[-1:], "lookback_bars": 300}, {"symbols": ["BTC/USDT", "AAPL"], "timeframe": "1h", "strategies": every[:3], "lookback_bars": 200, "trend_ema": 50},
+              {"symbols": [" "], "strategies": every[:1]}, {"symbols": ["SPY"], "strategies": [{"strategy": "ma_cross", "params": {"fast": 60, "slow": 20}}]}, {"symbols": ["SPY"], "strategies": [{"strategy": "nope"}]},
+              {"symbols": ["TINY"], "strategies": every[:1]}, {"symbols": ["SPY"], "strategies": [{"strategy": "custom:inline", "custom_spec": builder_specs()["cross"]}], "trend_ema": 1000}]
+-    now += ["2025-06-01T00:00:00+00:00", "2021-12-01T10:20:00+00:00"] + ["2021-12-01T10:20:00+00:00"] * 5
++    reqs += [{"symbols": ["AAPL"], "strategies": [{"strategy": "dual_momentum", "params": {"benchmark": b, "lookback": 20, "rebalance": "Daily"}} for b in ("SPY", "QQQ", "BTC-USD")], "lookback_bars": 300, "price_adjustment": a} for a in ("total_return", "price_return")]
++    now += ["2025-06-01T00:00:00+00:00", "2021-12-01T10:20:00+00:00"] + ["2021-12-01T10:20:00+00:00"] * 5 + ["2021-04-01T00:00:00+00:00"] * 2
+     out = []
+     for req, ts in zip(reqs, now):
+         out.append({"request": req, "now": ts} | in_lang("en", lambda: run_scan(market_data(), ScanRequest.model_validate(req), now=pd.Timestamp(ts).to_pydatetime())))
+diff --git a/tests/reference/record_api.py b/tests/reference/record_api.py
+index afb1b9a..eafdc7d 100644
+--- a/tests/reference/record_api.py
++++ b/tests/reference/record_api.py
+@@ -10,6 +10,7 @@ from __future__ import annotations
+ import io
+ import json
+ import os
++import sys
+ import tempfile
+ import zipfile
+ from pathlib import Path
+@@ -83,7 +84,8 @@ class Session:
+         text = json.dumps(out, default=str)
+         for k, s in self.saved.items():
+             text = text.replace(s, "{" + k + "}")
+-        for path_, name in ((str(TMP), "{data}"), (str(api.__file__).rsplit("/", 2)[0], "{backend}")):
++        for path_, name in ((str(TMP), "{data}"), (str(api.__file__).rsplit("/", 2)[0], "{backend}"),
++                            (sys.executable, "python")):
+             text = text.replace(path_, name)
+         self.steps.append(step | {"answer": json.loads(text)})
+ 

@@ -244,7 +244,7 @@ export const esPro: DictionaryPro = {
     wfaModes: { rolling: "Rodante", anchored: "Anclado" },
     runWfa: "Ejecutar walk-forward",
     wfe: "Eficiencia walk-forward",
-    wfeHint: "Rentabilidad anualizada OOS / rentabilidad anualizada IS. Por encima de ~50 % suele considerarse robusto.",
+    wfeHint: "Rentabilidad anualizada OOS / rentabilidad anualizada IS. Por encima de ~50 % suele considerarse robusto. No se muestra si la rentabilidad IS es cero o negativa.",
     cols: { fold: "Ventana", train: "Entrenamiento", test: "Prueba", params: "Mejores parámetros", is: "IS", oos: "OOS", trades: "Operac." },
     oosCurve: "Capital out-of-sample encadenado",
     oosOnly: "Solo se encadenan tramos out-of-sample; los parámetros se eligen con datos anteriores.",

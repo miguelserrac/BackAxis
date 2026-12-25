@@ -163,6 +163,8 @@ pub struct SeriesMeta {
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot<'a> {
     pub name: &'a str,
+    /// UTC seconds; the current time when it is missing.
+    pub created_at: Option<i64>,
     pub request: Value,
     pub summary: Value,
     pub tags: Value,
@@ -606,7 +608,7 @@ impl Store {
                  VALUES (?,?,?,?,?,?,?,?)",
                 params![
                     s.name,
-                    calendar::now(),
+                    s.created_at.unwrap_or_else(calendar::now),
                     s.request.to_string(),
                     s.summary.to_string(),
                     or(&s.tags, "[]"),
@@ -817,10 +819,12 @@ impl Store {
             let symbols = w["symbols"].as_array().into_iter().flatten().filter_map(Value::as_str);
             self.save_watchlist(&name(w)?, &symbols.map(str::to_string).collect::<Vec<_>>(), None)?;
         }
-        for b in list("snapshots") {
+        // Exported from the newest to the oldest: the ids follow the dates again.
+        for b in list("snapshots").iter().rev() {
             let get = |k: &str| b.get(k).cloned().unwrap_or_else(|| json!({}));
             self.save_backtest(&Snapshot {
                 name: &name(b)?,
+                created_at: b["created_at"].as_i64(),
                 request: get("request"),
                 summary: get("summary"),
                 tags: b["tags"].clone(),

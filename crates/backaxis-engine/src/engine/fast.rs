@@ -8,15 +8,6 @@ use super::{active, benchmark, pmax, pmin, EngineConfig, IntrabarStats, Simulati
 use crate::frame::Frame;
 use crate::window::ffill;
 
-/// Extremes that propagate missing values.
-fn low_of(v: &[f64]) -> f64 {
-    v.iter().fold(f64::INFINITY, |a, x| if x.is_nan() || a.is_nan() { f64::NAN } else { a.min(*x) })
-}
-
-fn high_of(v: &[f64]) -> f64 {
-    v.iter().fold(f64::NEG_INFINITY, |a, x| if x.is_nan() || a.is_nan() { f64::NAN } else { a.max(*x) })
-}
-
 pub fn simulate(
     df: &Frame,
     entries: &[bool],
@@ -45,6 +36,10 @@ pub fn simulate(
     while let Some(sig) = (next_signal..n - 1).find(|i| entries[*i]) {
         let ei = sig + 1;
         let raw_entry = o[ei];
+        if raw_entry.is_nan() {
+            next_signal = ei; // no price to buy at: the order is dropped
+            continue;
+        }
         let fill_entry = raw_entry * (1.0 + slip);
         let budget = cash * size;
         if budget <= 0.0 || fill_entry <= 0.0 {
@@ -56,8 +51,8 @@ pub fn simulate(
         cash -= cost;
         let cash_after_entry = cash;
 
-        // Execution bar of the first exit signal at or after the entry bar; `n` holds to the end.
-        let signal_exit = (ei..n).find(|i| exits[*i]).map_or(n, |i| i + 1);
+        // First open with a price after the first exit signal; `n` holds to the end.
+        let signal_exit = (ei..n).find(|i| exits[*i]).and_then(|i| (i + 1..n).find(|b| !o[*b].is_nan())).unwrap_or(n);
 
         let sl_px = sl.map_or(f64::NEG_INFINITY, |s| raw_entry * (1.0 - s));
         let tp_px = tp.map_or(f64::INFINITY, |t| raw_entry * (1.0 + t));
@@ -65,28 +60,27 @@ pub fn simulate(
         if sl.is_some() || tp.is_some() {
             if let Some(b) = (ei..signal_exit).find(|b| l[*b] <= sl_px || h[*b] >= tp_px) {
                 let open = o[b];
-                let (stop, target) = ((sl_px, "Stop-Loss"), (tp_px, "Take-Profit"));
-                let (raw, reason) = if b > ei && open <= sl_px {
-                    (open, "Stop-Loss")
+                let (stop, target) = ((sl_px, "Stop-Loss", false), (tp_px, "Take-Profit", false));
+                exit = Some(if b > ei && open <= sl_px {
+                    (b, (open, "Stop-Loss", true))
                 } else if b > ei && open >= tp_px {
-                    (open, "Take-Profit")
+                    (b, (open, "Take-Profit", true))
                 } else if l[b] <= sl_px && h[b] >= tp_px {
                     match stats.decide(resolver, Bar::at(&df.ts, b), sl_px, tp_px, true) {
-                        Touch::Stop => stop,
-                        Touch::Target => target,
+                        Touch::Stop => (b, stop),
+                        Touch::Target => (b, target),
                     }
                 } else if l[b] <= sl_px {
-                    stop
+                    (b, stop)
                 } else {
-                    target
-                };
-                exit = Some((b, raw, reason));
+                    (b, target)
+                });
             }
         }
-        let (exit_bar, exit_raw, reason) = exit.unwrap_or(if signal_exit < n {
-            (signal_exit, o[signal_exit], "Signal")
+        let (exit_bar, (exit_raw, reason, at_open)) = exit.unwrap_or(if signal_exit < n {
+            (signal_exit, (o[signal_exit], "Signal", true))
         } else {
-            (n - 1, c[n - 1], "End of data")
+            (n - 1, (c[n - 1], "End of data", false))
         });
 
         let fill_exit = exit_raw * (1.0 - slip);
@@ -95,11 +89,13 @@ pub fn simulate(
         cash += proceeds - exit_fee;
         let pnl = (proceeds - exit_fee) - cost;
 
-        let mut win_lo = low_of(&l[ei..=exit_bar]);
-        let mut win_hi = high_of(&h[ei..=exit_bar]);
-        if matches!(reason, "Stop-Loss" | "Take-Profit") {
-            win_lo = pmax(win_lo, pmin(exit_raw, raw_entry));
-            win_hi = pmin(win_hi, pmax(exit_raw, raw_entry));
+        // Prices reached while the trade was open: the exit bar only counts up to its levels, and
+        // not at all, except for its open, when the trade leaves there.
+        let mut lowest = l[ei..exit_bar].iter().fold(pmin(raw_entry, exit_raw), |a, x| pmin(a, *x));
+        let mut highest = h[ei..exit_bar].iter().fold(pmax(raw_entry, exit_raw), |a, x| pmax(a, *x));
+        if !at_open {
+            lowest = pmin(lowest, pmax(l[exit_bar], sl_px));
+            highest = pmax(highest, pmin(h[exit_bar], tp_px));
         }
         position[ei..exit_bar].fill(shares);
         cash_events[ei] = cash_after_entry;
@@ -122,8 +118,8 @@ pub fn simulate(
             bars_held: exit_bar - ei,
             exit_reason: reason,
             direction: 1,
-            mae: pmin(0.0, win_lo / raw_entry - 1.0),
-            mfe: pmax(0.0, win_hi / raw_entry - 1.0),
+            mae: lowest / raw_entry - 1.0,
+            mfe: highest / raw_entry - 1.0,
             r_multiple: sl.map(|s| raw_entry * s).filter(|r| *r != 0.0).map(|r| pnl / (r * shares)),
             financing: 0.0,
             partial_exits: 0,

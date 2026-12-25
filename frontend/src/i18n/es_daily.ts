@@ -149,7 +149,7 @@ export const esDaily: DictionaryDaily = {
       optimizeDone: "Optimización terminada",
       optimizeBody: "{n} combinaciones en {s} s · mejor {metric} {value}",
       wfaDone: "Walk-forward terminado",
-      wfaBody: "{n} ventanas · WFE {wfe}%",
+      wfaBody: "{n} ventanas · WFE {wfe}",
       mcDone: "Monte Carlo terminado",
       mcBody: "{n} trayectorias · P(drawdown ≤ −{thr}%) = {p}%",
       breaker: "Cortacircuitos disparado",

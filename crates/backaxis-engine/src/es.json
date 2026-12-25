@@ -58,7 +58,7 @@
   "Fold {k}: no valid parameter combination": "Ventana {k}: ninguna combinación de parámetros válida",
   "Fold {k}: best {params} · IS {metric} {is_v} · OOS {oos_v}": "Ventana {k}: mejor {params} · IS {metric} {is_v} · OOS {oos_v}",
   "Walk-forward produced no out-of-sample segments": "El walk-forward no ha generado tramos out-of-sample",
-  "Walk-forward: {n} folds in {seconds}s · WFE {wfe}%": "Walk-forward: {n} ventanas en {seconds} s · WFE {wfe}%",
+  "Walk-forward: {n} folds in {seconds}s · WFE {wfe}": "Walk-forward: {n} ventanas en {seconds} s · WFE {wfe}",
   "Not enough data for Monte Carlo": "No hay datos suficientes para Monte Carlo",
   "Monte Carlo needs at least 5 trades": "Monte Carlo necesita al menos 5 operaciones",
   "Monte Carlo: {n} paths · P(drawdown ≤ -{thr}%) = {p}%": "Monte Carlo: {n} trayectorias · P(drawdown ≤ -{thr}%) = {p}%",

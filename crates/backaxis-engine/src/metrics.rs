@@ -247,7 +247,7 @@ pub fn compute(input: &Input<'_>) -> Metrics {
     put("sqn", opt_num(sqn));
     put("expectancy_r", avg(&rs, 1.0));
     let n_losses = trades.len() - wins.len();
-    let part = |total: f64, n: usize| (n > 0).then(|| total / n as f64).filter(|x| *x != 0.0);
+    let part = |total: f64, n: usize| (n > 0).then_some(total / n as f64).filter(|x| *x != 0.0);
     let payoff = part(gross_profit, wins.len()).zip(part(gross_loss, n_losses)).map(|(w, l)| w / l);
     put("payoff_ratio", opt_num(payoff));
     let kelly = payoff.filter(|p| *p != 0.0).map(|p| {

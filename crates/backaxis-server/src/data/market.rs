@@ -89,6 +89,16 @@ impl MarketData {
         MarketData { search, ..self }
     }
 
+    /// Reads the time from `now`, in UTC microseconds.
+    pub fn with_clock(self, now: Clock) -> Self {
+        MarketData { now, ..self }
+    }
+
+    /// Current time in UTC seconds.
+    pub fn now(&self) -> i64 {
+        seconds((self.now)())
+    }
+
     pub fn store(&self) -> &Arc<Store> {
         &self.store
     }
@@ -231,8 +241,7 @@ impl MarketData {
             out.push((q.start, from));
         }
         if q.end > to + q.bar {
-            // By symbol and not by key, like the Python version (see D5 in the migration notes).
-            let last = self.store.last_ts(q.symbol, q.timeframe)?.map_or(to, |t| t * SECOND);
+            let last = self.store.last_ts(q.key, q.timeframe)?.map_or(to, |t| t * SECOND);
             out.push((last.min(to), q.end));
         }
         Ok(out)
@@ -243,6 +252,14 @@ impl MarketData {
         let (symbol, tf) = (q.symbol, q.timeframe);
         let source = if detect_source(symbol) == Source::Crypto { "ccxt" } else { "yfinance" };
         let mut meta = self.store.get_meta(q.key, tf)?;
+        if tf == "1wk" && meta.as_ref().is_some_and(|m| m.source == "ccxt:bitstamp") {
+            // Releases before 0.8.0 stored bars of three days as weekly ones.
+            self.store.delete_series(q.key, Some(tf))?;
+            meta = None;
+        }
+        if self.store.last_ts(q.key, tf)?.is_none() {
+            meta = None; // a range without any candle is not known
+        }
         let mut segments = self.missing(q, meta.as_ref(), refresh)?;
         let serve_offline = || {
             let text = "Local data (offline): {symbol} {timeframe} served from the SQLite cache";
@@ -298,6 +315,9 @@ impl MarketData {
             log.info(tr!("Stored {n} candles in cache", n = count(n)));
             log.info(tr!("Source: {source}", source = used));
             log.add_download(symbol);
+            if n == 0 && meta.is_none() {
+                continue; // nothing is known yet: the next request asks again
+            }
             let mut range = (seconds(start), seconds(end));
             if let Some(m) = meta.as_ref().filter(|_| !refresh) {
                 range = (range.0.min(m.coverage_start), range.1.max(m.coverage_end));

@@ -57,7 +57,8 @@ pub fn walk_forward(host: &dyn Host, req: &WalkForwardRequest, max_workers: Opti
         jobs::checkpoint()?;
         // In-sample: only data up to the end of the training window.
         let train = df.slice(train_start, test_start);
-        let grid = Grid { df: &train, strategy, cfg, ctx: &prep.ctx, ppy: prep.ppy, cut: None };
+        let train_ctx = prep.ctx.slice(train_start, test_start);
+        let grid = Grid { df: &train, strategy, cfg, ctx: &train_ctx, ppy: prep.ppy, cut: None };
         let (cells, _) = grid.run(&combos, max_workers)?;
         let Some(best) = best_cell(&cells, ranking) else {
             log.warn(tr!("Fold {k}: no valid parameter combination", k = k));
@@ -67,7 +68,8 @@ pub fn walk_forward(host: &dyn Host, req: &WalkForwardRequest, max_workers: Opti
         // Out-of-sample: run on all the history up to the end of the test window, so indicators
         // warm up on past data, and keep the returns of the test window.
         let hist = df.slice(0, test_end);
-        let run = run_core(&hist, strategy, &strategy.resolve_params(&best.params)?, cfg, &prep.ctx, prep.ppy)?;
+        let ctx = prep.ctx.slice(0, test_end);
+        let run = run_core(&hist, strategy, &strategy.resolve_params(&best.params)?, cfg, &ctx, prep.ppy)?;
         jobs::progress(1, Some(&format!("fold {k}/{}", bounds.len())));
         let segment = test_start - 1..test_end;
         let equity = &run.sim.equity[segment.clone()];
@@ -140,14 +142,15 @@ pub fn walk_forward(host: &dyn Host, req: &WalkForwardRequest, max_workers: Opti
         position: None,
         ppy: Some(prep.ppy),
     });
-    // Efficiency: annualized out-of-sample growth relative to the in-sample one.
-    let wfe = (!is_growth.is_empty() && mean(&is_growth) != 0.0).then(|| mean(&oos_growth) / mean(&is_growth) * 100.0);
+    // Efficiency: annualized out-of-sample growth relative to the in-sample one. The ratio means
+    // nothing when the optimized parameters already lose money in sample.
+    let wfe = (!is_growth.is_empty() && mean(&is_growth) > 0.0).then(|| mean(&oos_growth) / mean(&is_growth) * 100.0);
     let elapsed = t0.elapsed().as_secs_f64();
     log.success(tr!(
-        "Walk-forward: {n} folds in {seconds}s · WFE {wfe}%",
+        "Walk-forward: {n} folds in {seconds}s · WFE {wfe}",
         n = folds.len(),
         seconds = num(elapsed, 2),
-        wfe = num(wfe.unwrap_or(0.0), 1)
+        wfe = wfe.map_or("—".into(), |w| num(w, 1) + "%")
     ));
     Ok(json!({
         "metric": ranking,

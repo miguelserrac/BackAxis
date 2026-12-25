@@ -54,6 +54,20 @@ struct Lot {
     equity_at_entry: f64,
 }
 
+impl Lot {
+    /// Favourable move from the entry to `price`, as a fraction of the entry.
+    fn excursion(&self, price: f64) -> f64 {
+        (price / self.reference - 1.0) * self.dir
+    }
+
+    /// Counts a price reached while the lot was open. Missing prices are ignored.
+    fn reach(&mut self, price: f64) {
+        let x = self.excursion(price);
+        self.mae = pmin(self.mae, x);
+        self.mfe = pmax(self.mfe, x);
+    }
+}
+
 struct Order {
     dir: f64,
     level: f64,
@@ -93,8 +107,10 @@ impl Account<'_> {
 
     fn fill_price(&self, raw: f64, side: f64, i: usize) -> f64 {
         let mut slip = self.cfg.slippage;
-        if self.cfg.slippage_mode == SlippageMode::Atr && !self.atr[i].is_nan() && raw > 0.0 {
-            slip = self.cfg.slippage_atr * self.atr[i] / raw;
+        // The range of the execution bar is unknown when the order fills.
+        let atr = if i > 0 { self.atr[i - 1] } else { f64::NAN };
+        if self.cfg.slippage_mode == SlippageMode::Atr && !atr.is_nan() && raw > 0.0 {
+            slip = self.cfg.slippage_atr * atr / raw;
         }
         raw * (1.0 + side * (self.cfg.spread / 2.0 + slip))
     }
@@ -122,6 +138,7 @@ impl Account<'_> {
 
     /// Closes `qty` of the lot at position `k`; the lot becomes a trade once it is empty.
     fn close(&mut self, k: usize, qty: f64, raw: f64, i: usize, reason: &'static str, partial: bool) {
+        self.lots[k].reach(raw);
         let dir = self.lots[k].dir;
         let qty = pmin(qty, self.lots[k].qty);
         let px = self.fill_price(raw, -dir, i);
@@ -358,13 +375,16 @@ pub fn simulate(
     for i in 0..n {
         let bar = i as i64;
         // ---------------------------------------------------------------- 1. open
-        if std::mem::take(&mut exit_long) {
-            acc.close_all(i, o[i], "Signal", |l| l.dir > 0.0);
+        // Without a price, the exits wait for the next open that has one.
+        if !o[i].is_nan() {
+            if std::mem::take(&mut exit_long) {
+                acc.close_all(i, o[i], "Signal", |l| l.dir > 0.0);
+            }
+            if std::mem::take(&mut exit_short) {
+                acc.close_all(i, o[i], "Signal", |l| l.dir < 0.0);
+            }
+            acc.close_all(i, o[i], "Time stop", |l| l.time_exit);
         }
-        if std::mem::take(&mut exit_short) {
-            acc.close_all(i, o[i], "Signal", |l| l.dir < 0.0);
-        }
-        acc.close_all(i, o[i], "Time stop", |l| l.time_exit);
 
         let mut keep = vec![];
         for order in std::mem::take(&mut pending) {
@@ -463,8 +483,6 @@ pub fn simulate(
             let first = lot.entry_idx == i;
             // Prices at the unfavourable and the favourable end of the bar.
             let (adverse, favourable) = if long { (l[i], h[i]) } else { (h[i], l[i]) };
-            let mut bar_mae = (adverse / lot.reference - 1.0) * d;
-            let mut bar_mfe = (favourable / lot.reference - 1.0) * d;
             let stop = match (lot.sl, lot.trail) {
                 (Some(a), Some(b)) => Some(if long { pmax(a, b) } else { pmin(a, b) }),
                 (a, b) => a.or(b),
@@ -478,12 +496,13 @@ pub fn simulate(
                 "Stop-Loss"
             };
             let mut hit = None;
+            let mut at_open = false;
             // Targets fill first in this bar, then the remainder may stop out.
             let mut stop_after = false;
             if stop.is_some_and(|s| !first && (o[i] - s) * d <= 0.0) {
-                hit = Some((o[i], stop_reason));
+                (hit, at_open) = (Some((o[i], stop_reason)), true);
             } else if lot.tp.is_some_and(|t| !first && (o[i] - t) * d >= 0.0) {
-                hit = Some((o[i], "Take-Profit"));
+                (hit, at_open) = (Some((o[i], "Take-Profit")), true);
             } else if let Some(s) = stop.filter(|s| (adverse - s) * d <= 0.0) {
                 let tp1_pending = lot.tp1.is_some() && !lot.tp1_done;
                 let fav = if tp1_pending { lot.tp1 } else { lot.tp };
@@ -503,21 +522,26 @@ pub fn simulate(
                     }
                 }
             }
+            // The lot sees the range of the bar up to the levels that close it, and none of it when
+            // it leaves at the open.
+            if !at_open {
+                let gapped = |level: f64| !first && (o[i] - level) * d >= 0.0;
+                let closes = hit.is_some() || lot.qty0 * cfg.scale_out_fraction >= lot.qty - 1e-12;
+                let tp1 = lot.tp1.filter(|_| !lot.tp1_done && closes).map(|t| if gapped(t) { o[i] } else { t });
+                let nearest = |price: f64, level: Option<f64>| match level {
+                    Some(level) if (price - level) * d > 0.0 => level,
+                    _ => price,
+                };
+                let best = nearest(nearest(favourable, lot.tp), tp1);
+                let worst = stop.filter(|s| (adverse - s) * d < 0.0).unwrap_or(adverse);
+                lot.reach(worst);
+                lot.reach(best);
+            }
             if let Some((raw, reason)) = hit {
-                let excursion = (raw / lot.reference - 1.0) * d;
-                if reason == "Take-Profit" {
-                    bar_mfe = pmin(bar_mfe, excursion);
-                } else {
-                    bar_mae = pmax(bar_mae, excursion);
-                }
-                lot.mae = pmin(lot.mae, bar_mae);
-                lot.mfe = pmax(lot.mfe, bar_mfe);
                 let qty = lot.qty;
                 acc.close(k, qty, raw, i, reason, false);
                 continue;
             }
-            lot.mae = pmin(lot.mae, bar_mae);
-            lot.mfe = pmax(lot.mfe, bar_mfe);
             if let Some(tp1) = lot.tp1.filter(|t| !lot.tp1_done && (favourable - t) * d >= 0.0) {
                 let raw1 = if !first && (o[i] - tp1) * d >= 0.0 { o[i] } else { tp1 };
                 let part = lot.qty0 * cfg.scale_out_fraction;
@@ -528,14 +552,13 @@ pub fn simulate(
                     continue;
                 }
             }
-            let lot = &mut acc.lots[k];
+            let lot = &acc.lots[k];
             if let Some(tp) = lot.tp.filter(|t| (favourable - t) * d >= 0.0) {
                 let qty = lot.qty;
                 acc.close(k, qty, tp, i, "Take-Profit", false);
                 continue;
             }
             if let (true, Some(s)) = (stop_after, stop) {
-                lot.mae = pmin(lot.mae, (s / lot.reference - 1.0) * d);
                 let qty = lot.qty;
                 acc.close(k, qty, s, i, stop_reason, false);
             }

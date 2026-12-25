@@ -97,8 +97,7 @@ impl Exchange {
     fn interval(self, tf: &str) -> &'static str {
         let row = match self {
             Binance => ["15m", "1h", "4h", "1d", "1w"],
-            // Bitstamp has no weekly bars: like ccxt, 3 days are requested (see D10 in the notes).
-            Bitstamp => ["900", "3600", "14400", "86400", "259200"],
+            Bitstamp => ["900", "3600", "14400", "86400", ""], // no weekly bars
             Bybit => ["15", "60", "240", "D", "W"],
             Coinbase => ["FIFTEEN_MINUTE", "ONE_HOUR", "4h", "ONE_DAY", "1w"],
             Kraken => ["15", "60", "240", "1440", "10080"],
@@ -326,6 +325,9 @@ impl Crypto {
 
     /// Every candle of the range in one exchange.
     fn download(&self, ex: Exchange, d: &Download<'_>) -> std::result::Result<Vec<Candle>, Failure> {
+        if ex == Bitstamp && d.timeframe == "1wk" {
+            return Err(Failure::new("NotSupported", "bitstamp has no weekly candles"));
+        }
         let (start, end) = (d.start.div_euclid(1000), d.end.div_euclid(1000));
         let step = timeframe::seconds(d.timeframe).unwrap_or(86_400) * 1000;
         let mut rows = Vec::new();
@@ -366,6 +368,7 @@ impl DataProvider for Crypto {
         }
         let mut errors = Vec::new();
         let mut offline = false;
+        let mut empty = None;
         for name in names {
             let ex = Exchange::find(&name).ok_or_else(|| Error::data(tr!("Unknown exchange '{name}'", name = name)))?;
             match self.download(ex, d) {
@@ -373,7 +376,13 @@ impl DataProvider for Crypto {
                     let mut raw = Frame::with_capacity(rows.len());
                     rows.iter().for_each(|(ms, row)| raw.push(ms.div_euclid(SECOND / 1000), *row));
                     let (frame, repairs) = clean(&raw);
-                    return Ok(Candles { frame, repairs, source: name });
+                    let candles = Candles { frame, repairs, source: name };
+                    if !candles.frame.is_empty() {
+                        return Ok(candles);
+                    }
+                    // Some exchanges answer nothing when the range starts before the listing.
+                    empty.get_or_insert(candles);
+                    continue;
                 }
                 Err(e) if e.class == "OfflineError" => errors.push(format!("{name}: offline")),
                 Err(e) => {
@@ -388,6 +397,9 @@ impl DataProvider for Crypto {
             // Without a connection the backups would fail the same way.
             offline = true;
             break;
+        }
+        if let Some(candles) = empty.filter(|_| !offline) {
+            return Ok(candles);
         }
         let msg = tr!("Crypto data unavailable. {details}", details = errors.join(" | "));
         Err(Error::Data { msg, offline })

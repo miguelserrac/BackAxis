@@ -105,4 +105,5 @@ pub fn reference_market(store: &Arc<Store>) -> MarketData {
         Ok(series.between(c.start, c.end))
     };
     MarketData::with_providers(store.clone(), FakeProvider::new("yfinance", serve), FakeProvider::new("ccxt", serve))
+        .with_clock(Arc::new(|| RECORDED_AT * SECOND))
 }

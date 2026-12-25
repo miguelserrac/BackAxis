@@ -72,6 +72,14 @@ pub struct StrategyCtx {
     pub resolver: Option<Arc<SubBarResolver>>,
 }
 
+impl StrategyCtx {
+    /// The inputs of the bars `[a, b)`. Lower-timeframe bars are found by time and stay whole.
+    pub fn slice(&self, a: usize, b: usize) -> StrategyCtx {
+        let benchmark_close = self.benchmark_close.as_ref().map(|v| Arc::new(v[a..b].to_vec()));
+        StrategyCtx { benchmark_close, resolver: self.resolver.clone() }
+    }
+}
+
 /// A strategy whose signals are computed outside the engine (user plugins).
 pub trait ExternalStrategy: Send + Sync {
     /// A message when the parameters are not valid.

@@ -221,7 +221,7 @@ export function OptimizeView() {
         set({ wfa: res, running: false });
         log("optimize", res.log);
         if (res.elapsed_ms >= LONG_RUN_MS) {
-          void notify("jobs", tr.t("notifications.messages.wfaDone"), tr.t("notifications.messages.wfaBody", { n: res.folds.length, wfe: fmt.num(res.wfe_pct ?? null, 1) }));
+          void notify("jobs", tr.t("notifications.messages.wfaDone"), tr.t("notifications.messages.wfaBody", { n: res.folds.length, wfe: res.wfe_pct === null ? "—" : `${fmt.num(res.wfe_pct, 1)}%` }));
         }
       }
     } catch (e) {

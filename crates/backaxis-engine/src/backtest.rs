@@ -73,6 +73,12 @@ fn benchmark_close(host: &dyn Host, symbol: &str, req: &BacktestRequest, df: &Fr
     }
 }
 
+/// Symbol that a strategy compares the asset with: its `benchmark` parameter or the usual one.
+pub fn strategy_benchmark(params: &Params, profile: &AssetProfile) -> String {
+    let chosen = params.get("benchmark").map(py_str).filter(|s| !s.is_empty() && s != "None");
+    chosen.unwrap_or_else(|| profile.benchmark.clone())
+}
+
 pub fn prepare(host: &dyn Host, req: &BacktestRequest, log: &RunLog) -> Result<Prepared> {
     let strategy = host.strategy(&req.strategy, req.custom_spec.as_ref())?;
     let params = strategy.resolve_params(&req.params)?;
@@ -92,8 +98,7 @@ pub fn prepare(host: &dyn Host, req: &BacktestRequest, log: &RunLog) -> Result<P
     };
     let mut ctx = StrategyCtx::default();
     if strategy.needs_benchmark {
-        let chosen = params.get("benchmark").map(py_str).filter(|s| !s.is_empty() && s != "None");
-        let symbol = chosen.unwrap_or_else(|| profile.benchmark.clone());
+        let symbol = strategy_benchmark(&params, &profile);
         ctx.benchmark_close = benchmark_close(host, &symbol, req, &df, log).map(Arc::new);
     }
     let other =

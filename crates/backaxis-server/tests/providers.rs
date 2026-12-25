@@ -168,6 +168,52 @@ fn csv_files_match_pandas() {
     d.finish("csv");
 }
 
+/// OKX has the pair but not the range; Kraken has candles.
+struct Listings(Mutex<Vec<String>>);
+
+impl Http for Listings {
+    fn get(&self, url: &str, _: &Query, _: Duration) -> Result<Response, Failure> {
+        self.0.lock().unwrap().push(url.into());
+        let body = if url.contains("okx") {
+            json!({"code": "0", "data": []})
+        } else {
+            let row = |k: i64| json!([1_700_006_400 + k * 86_400, "1", "2", "0.5", "1.5", "1", "10", 3]);
+            json!({"error": [], "result": {"SOLUSD": (0..5).map(row).collect::<Vec<_>>(), "last": 0}})
+        };
+        Ok(Response { status: 200, reason: "".into(), body: body.to_string() })
+    }
+}
+
+#[test]
+fn the_next_exchange_is_tried_when_one_has_no_candles() {
+    let fetch = |timeframe, exchange, fallbacks: &[&str]| {
+        let fallbacks: Vec<String> = fallbacks.iter().map(|s| s.to_string()).collect();
+        let d = Download {
+            symbol: "SOL/USD",
+            timeframe,
+            start: 1_600_000_000 * SECOND,
+            end: 1_710_000_000 * SECOND,
+            adjustment: None,
+            exchange,
+            fallbacks: &fallbacks,
+        };
+        let http = Arc::new(Listings(Mutex::default()));
+        let got = Crypto::new(http.clone(), no_wait(), Arc::new(|| 1_720_000_000 * SECOND)).fetch(&d);
+        let urls = http.0.lock().unwrap().clone();
+        (got, urls)
+    };
+    let (got, _) = fetch("1d", "okx", &["kraken"]);
+    let got = got.unwrap();
+    assert_eq!((got.source.as_str(), got.frame.len()), ("kraken", 5));
+    // Nobody has candles: an empty answer, not a failure.
+    let (got, _) = fetch("1d", "okx", &[]);
+    assert!(got.unwrap().frame.is_empty());
+    // Bitstamp has no weekly candles and is not even asked.
+    let (got, urls) = fetch("1wk", "bitstamp", &["kraken"]);
+    assert_eq!(got.unwrap().source, "kraken");
+    assert!(urls.iter().all(|u| u.contains("kraken")), "{urls:?}");
+}
+
 /// Answers every request with the same response and counts them.
 struct Always(u16, &'static str, Mutex<usize>);
 

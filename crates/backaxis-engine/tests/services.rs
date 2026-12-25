@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use backaxis_engine::assets::{detect_source, normalize_symbol, Source};
-use backaxis_engine::calendar::{now, parse_iso, ymd, DAY};
+use backaxis_engine::calendar::{parse_iso, ymd, DAY};
 use backaxis_engine::context::Context;
 use backaxis_engine::engine::Direction;
 use backaxis_engine::frame::Frame;
@@ -45,9 +45,9 @@ impl Host for MemoryHost {
             When::Date(s) => parse_iso(s).expect("date"),
             When::At(t) => t,
         };
-        let start = at(q.start, now() - 5 * 365 * DAY);
-        let mut end = at(q.end, now()).min(now());
-        if end % DAY == 0 && end < now() - DAY {
+        let start = at(q.start, RECORDED_AT - 5 * 365 * DAY);
+        let mut end = at(q.end, RECORDED_AT).min(RECORDED_AT);
+        if end % DAY == 0 && end < RECORDED_AT - DAY {
             end += DAY - 1;
         }
         if start >= end {
@@ -219,15 +219,14 @@ fn a_cancelled_job_stops_the_grid() {
     assert_eq!(job["progress_pct"], 100.0);
 }
 
-/// Known defect of the reference, kept on purpose (D8 in docs/migration-notes.md).
 #[test]
-fn walk_forward_of_dual_momentum_finds_no_segments() {
+fn walk_forward_cuts_the_benchmark_with_the_candles() {
     let base = json!({"symbol": "AAPL", "start": "2016-01-01", "end": "2020-12-31", "strategy": "dual_momentum",
                       "params": {"benchmark": "QQQ", "lookback": 60}});
     let axis = json!({"key": "lookback", "start": 40, "stop": 80, "step": 20});
     let req = WalkForwardRequest::parse(&json!({"base": base, "x": axis, "folds": 3})).unwrap();
-    let err = walkforward::walk_forward(&MemoryHost, &req, None).unwrap_err();
-    assert_eq!(err.to_string(), "Walk-forward produced no out-of-sample segments");
+    let out = walkforward::walk_forward(&MemoryHost, &req, None).unwrap();
+    assert_eq!(rows(&out["folds"]).len(), 3);
 }
 
 #[test]

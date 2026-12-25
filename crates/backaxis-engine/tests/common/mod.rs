@@ -13,6 +13,9 @@ use serde_json::{json, Value};
 /// Acceptance criterion of the port.
 pub const REL_TOL: f64 = 1e-9;
 
+/// When the fixtures were recorded: 2026-12-24 18:30 UTC. Requests without an end date reach it.
+pub const RECORDED_AT: i64 = 1_798_137_000;
+
 pub fn fixture(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/fixtures/{name}.json.gz"));
     let file = std::fs::File::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

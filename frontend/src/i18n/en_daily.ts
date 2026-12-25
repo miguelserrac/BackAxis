@@ -147,7 +147,7 @@ export const enDaily = {
       optimizeDone: "Optimization finished",
       optimizeBody: "{n} combinations in {s} s · best {metric} {value}",
       wfaDone: "Walk-forward finished",
-      wfaBody: "{n} folds · WFE {wfe}%",
+      wfaBody: "{n} folds · WFE {wfe}",
       mcDone: "Monte Carlo finished",
       mcBody: "{n} paths · P(drawdown ≤ −{thr}%) = {p}%",
       breaker: "Circuit breaker triggered",

@@ -14,6 +14,20 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - MCP clients configured over HTTP or stdio need no changes: the console executable stays at the same path.
 - The engine log is `backend.log`; `engine.log` is no longer written.
 
+### Fixed
+Defects of the previous engine. They change some results on purpose; the reference data of the affected tests was recorded again with the same corrections.
+- **ATR slippage** reads the bar before the fill instead of the execution bar, whose range is not known at the open. Fill prices with this option change slightly.
+- **MAE and MFE** have one definition in both simulators: the prices reached while the trade was open. Profits, metrics and trades do not change.
+- **Walk-forward efficiency** is not shown when the in-sample return is zero or negative (−6 % over −2 % was shown as 300 %).
+- **Walk-forward with Dual Momentum** works; it always ended without results.
+- **Signal Scanner**: Dual Momentum uses the benchmark and price adjustment of the strategy, like the backtest.
+- **Price Return** series: a weekly or intraday candle saved while it was forming is corrected by the next download. Refresh the series in the Data view to correct older ones.
+- **CSV import** accepts rows that end with a separator and dates written as `20240102`; both were imported as candles of 1970 without a warning. Import those files again.
+- **Crypto**: when an exchange has no candles for a range, the backup exchanges are tried and the range is not recorded as downloaded.
+- **Crypto**: Bitstamp has no weekly candles, and bars of three days were stored as weekly. A backup exchange is used and the wrong series are downloaded again.
+- Restoring a backup keeps the date of the snapshots.
+- A bar without an opening price no longer spoils the trades that follow.
+
 ### Removed
 - The generated API documentation (`/docs`, `/openapi.json`) of the local engine.
 

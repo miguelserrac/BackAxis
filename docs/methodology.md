@@ -105,7 +105,8 @@ fee       = max(min_commission, notional × rate)
 ```
 
 `rate` is the maker rate for limit fills and the taker rate otherwise.
-Slippage is a fixed fraction or `k × ATR / P` in ATR mode. Borrow (shorts) and
+Slippage is a fixed fraction or `k × ATR / P` in ATR mode, with the ATR of the bar
+before the fill. Borrow (shorts) and
 funding accrue per bar on open notional: `qty × close × annual_rate × Δt`,
 with `Δt` in years.
 
@@ -124,6 +125,11 @@ checked against each bar's range from the entry bar onward:
 
 Trailing and break-even levels are recomputed at each close and apply from the
 next bar.
+
+**MAE and MFE** are the worst and the best raw price reached while the trade was
+open, relative to the raw entry price. A bar where the trade leaves at the open
+(signal, time stop or gap) only counts with that price; in a bar where a stop or
+a target closes it, the range counts up to those levels.
 
 ### 2.4 Stop and target in the same bar (`intrabar_policy`)
 
@@ -192,7 +198,8 @@ The data is cut into `k` folds. Each fold optimizes on its training window only
 (rolling or anchored); the chosen parameters run on the following unseen test
 window, with indicators warmed up on past data only. Only the out-of-sample
 segments are stitched into the reported curve. Walk-forward efficiency =
-mean annualized OOS return / mean annualized IS return.
+mean annualized OOS return / mean annualized IS return; it is not reported when
+the IS mean is zero or negative, because the ratio would mean nothing.
 
 ### 4.3 Monte Carlo
 
@@ -242,7 +249,7 @@ result's warnings.
 
 The scanner loads a recent window per asset (cache first), keeps the **last
 closed bar** (`open time + bar length ≤ now`) and evaluates each strategy on
-it exactly as the backtester does at that close: *long entry*, *short entry*,
+it exactly as the backtester does at that close, with the same benchmark: *long entry*, *short entry*,
 *exit* or *no signal*, with the trend regime `close ≥ EMA(200)`.
 
 Paper trades are simulated records only (no broker). For a trade with

@@ -115,7 +115,7 @@ pub fn summarize(trades: &[Trade], capital: f64) -> Value {
         let values: Vec<f64> = rows.filter_map(|t| t[key].as_f64()).collect();
         opt_num((!values.is_empty()).then(|| py_sum(values.iter().copied()) / values.len() as f64))
     };
-    let share = |n: usize| (!closed.is_empty()).then(|| n as f64 / closed.len() as f64 * 100.0);
+    let share = |n: usize| (!closed.is_empty()).then_some(n as f64 / closed.len() as f64 * 100.0);
     json!({
         "capital": json_num(capital),
         "trades": trades.len(),
@@ -131,7 +131,7 @@ pub fn summarize(trades: &[Trade], capital: f64) -> Value {
         "avg_slippage_drift_pct": average("slippage_drift_pct", &mut trades.iter()),
         "avg_live_drift_pct": average("live_drift_pct", &mut closed.iter().map(|c| c.0)),
         "final_equity": json_num(equity),
-        "return_pct": opt_num((capital != 0.0).then(|| (equity / capital - 1.0) * 100.0)),
+        "return_pct": opt_num((capital != 0.0).then_some((equity / capital - 1.0) * 100.0)),
         "max_drawdown_pct": json_num(max_dd * 100.0),
         "curve": curve,
     })

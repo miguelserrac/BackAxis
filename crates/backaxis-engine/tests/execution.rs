@@ -7,6 +7,7 @@ mod synth;
 
 use backaxis_engine::backtest::{run_backtest, run_core, CoreRun};
 use backaxis_engine::calendar::{hour, local_clock, DAY};
+use backaxis_engine::engine::config::SlippageMode;
 use backaxis_engine::engine::{
     simulate, DdAction, Direction, EngineConfig, OrderType, Policy, SignalSet, Simulation, Sizing, SubBarResolver,
     Trade,
@@ -261,6 +262,75 @@ fn test_stop_and_target_in_one_bar() {
     }
 }
 
+/// The excursions only cover the prices reached while the trade was open.
+#[test]
+fn excursions_end_with_the_trade() {
+    let stops = EngineConfig { stop_loss: Some(0.05), take_profit: Some(0.10), ..free() };
+    let enter = [(100., 100., 100., 100.), (100., 104., 98., 101.)];
+    // Exit signals, bar 2, then the reason and the excursions of the trade.
+    let cases = [
+        (vec![1], (107., 130., 60., 100.), "Signal", -0.02, 0.07),
+        (vec![], (90., 120., 80., 100.), "Stop-Loss", -0.10, 0.04),
+        (vec![], (115., 120., 80., 100.), "Take-Profit", -0.02, 0.15),
+        (vec![], (101., 106., 80., 90.), "Stop-Loss", -0.05, 0.06),
+        (vec![], (101., 120., 97., 110.), "Take-Profit", -0.03, 0.10),
+        (vec![], (101., 120., 80., 100.), "Stop-Loss", -0.05, 0.10),
+    ];
+    for (exits, bar, reason, mae, mfe) in cases {
+        let df = frame(&[enter[0], enter[1], bar, (100., 200., 10., 100.)]);
+        for events in [false, true] {
+            let t = &long(&df, &[0], &exits, &stops, events).trades[0];
+            assert_eq!((t.exit_reason, t.exit_index), (reason, 2));
+            approx!(t.mae, mae);
+            approx!(t.mfe, mfe);
+        }
+    }
+}
+
+#[test]
+fn a_scale_out_of_the_whole_trade_ends_its_excursions() {
+    let cfg = EngineConfig { scale_out_trigger: Some(0.05), scale_out_fraction: 1.0, ..free() };
+    let df =
+        frame(&[(100., 100., 100., 100.), (100., 101., 98., 100.), (100., 120., 99., 110.), (110., 150., 50., 100.)]);
+    let t = &long(&df, &[0], &[], &cfg, true).trades[0];
+    assert_eq!((t.exit_reason, t.exit_index), ("TP1", 2));
+    approx!(t.mae, -0.02);
+    approx!(t.mfe, 0.05);
+}
+
+#[test]
+fn atr_slippage_does_not_read_the_execution_bar() {
+    let cfg = EngineConfig { slippage_mode: SlippageMode::Atr, slippage_atr: 0.1, atr_period: 5, ..free() };
+    let df = make_ohlcv(60, 4);
+    let before = long(&df, &[30], &[40], &cfg, false).trades[0].clone();
+    let mut wild = df;
+    for i in [31, 41] {
+        (wild.high[i], wild.low[i]) = (wild.high[i] * 1.5, wild.low[i] * 0.5);
+    }
+    let after = long(&wild, &[30], &[], &cfg, false).trades[0].clone();
+    assert_eq!(before.entry_price, after.entry_price);
+    // The exit reads the bar before it, not its own.
+    let atr = backaxis_engine::indicators::atr(&wild.high, &wild.low, &wild.close, 5);
+    let after = long(&wild, &[30], &[40], &cfg, false).trades[0].clone();
+    approx!(after.exit_price, wild.open[41] - 0.1 * atr[40]);
+}
+
+#[test]
+fn a_missing_open_only_affects_its_own_order() {
+    let mut df = make_ohlcv(60, 5);
+    // The buys of bars 11 and 41 and the sale of bar 31 have no price.
+    for i in [11, 31, 41] {
+        df.open[i] = f64::NAN;
+    }
+    let cfg = EngineConfig { commission: 0.001, ..free() };
+    for events in [false, true] {
+        let sim = long(&df, &[10, 20, 40, 50], &[15, 30, 45, 55], &cfg, events);
+        let bars: Vec<_> = sim.trades.iter().map(|t| (t.entry_index, t.exit_index)).collect();
+        assert_eq!(bars, [(21, 32), (51, 56)]);
+        assert!(sim.trades.iter().all(|t| t.pnl.is_finite()) && sim.equity.iter().all(|e| e.is_finite()));
+    }
+}
+
 #[test]
 fn test_engines_reconcile_on_the_golden_round_trip() {
     let cfg = EngineConfig { commission: 0.001, slippage: 0.002, ..EngineConfig::default() };
@@ -365,6 +435,10 @@ fn test_event_engine_matches_vectorized_engine() {
                 assert_eq!(a.trades.len(), b.trades.len(), "{}", s.id);
                 for (x, y) in a.equity.iter().zip(&b.equity) {
                     approx!(*x, *y);
+                }
+                for (x, y) in a.trades.iter().zip(&b.trades) {
+                    approx!(x.mae, y.mae);
+                    approx!(x.mfe, y.mfe);
                 }
             }
         }

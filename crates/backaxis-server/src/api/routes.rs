@@ -382,7 +382,7 @@ fn scan(app: &App, i: &Input) -> Answer {
             }
         }
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = app.services.market.now();
     job(app, i, "scanner", || scanner::run_scan(&*app.services, &req, Some(&symbols), now))
 }
 
@@ -444,6 +444,7 @@ fn save_backtest(app: &App, i: &Input) -> Answer {
     let req: SaveBacktestRequest = i.body()?;
     saved(app.services.store().save_backtest(&Snapshot {
         name: &req.name,
+        created_at: None,
         request: req.request,
         summary: req.summary,
         tags: json!(req.tags),

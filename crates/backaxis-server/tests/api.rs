@@ -124,7 +124,7 @@ fn recorded_session() {
                 // The interpreter is no longer part of the engine.
                 "/api/health" => json["python"] = Value::Null,
                 "/api/diagnostics/environment" => {
-                    for key in ["os", "python", "packages", "sqlite"] {
+                    for key in ["os", "python", "packages", "sqlite", "cpu_count"] {
                         json.as_object_mut().unwrap().remove(key);
                     }
                     // The temporary directory of Windows contains the user name, which is hidden.

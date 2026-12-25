@@ -25,7 +25,7 @@ use backaxis_engine::schemas::{
 use backaxis_engine::strategies::{Params, Strategy};
 use backaxis_engine::validate::Object;
 use backaxis_engine::walkforward::walk_forward;
-use backaxis_engine::{assets, calendar, quality, timeframe, Error, Result};
+use backaxis_engine::{assets, quality, timeframe, Error, Result};
 use chrono::NaiveDate;
 use regex::Regex;
 use serde::de::DeserializeOwned;
@@ -862,7 +862,7 @@ impl McpService {
         let request = ScanRequest::parse(&request)?;
         let result = {
             let _slot = self.slot()?;
-            run_scan(&*self.services, &request, None, calendar::now())?
+            run_scan(&*self.services, &request, None, self.services.market.now())?
         };
         let only_active = args["only_active"] == true;
         let shown = rows(&result["rows"]).iter();

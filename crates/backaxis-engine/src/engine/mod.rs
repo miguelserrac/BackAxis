@@ -1,8 +1,8 @@
 //! Backtesting engine.
 //!
 //! [`simulate`] uses the trade-by-trade path for the classic long-only model and the
-//! bar-by-bar simulator when any advanced feature is enabled. The two are kept because the
-//! reference has both and they report different excursions (MAE / MFE) for the same trades.
+//! bar-by-bar simulator when any advanced feature is enabled. Both give the same trades for the
+//! classic model; the first one is faster in optimizations.
 
 pub mod config;
 pub mod events;
@@ -36,7 +36,9 @@ pub struct Trade {
     pub exit_reason: &'static str,
     /// +1 long, -1 short.
     pub direction: i8,
-    /// Maximum adverse / favourable excursion, as a fraction of the entry.
+    /// Maximum adverse / favourable excursion while the trade was open, as a fraction of the entry.
+    /// The bar where a stop or a target closes the trade counts up to those levels, and a bar where
+    /// it leaves at the open, only with that price.
     pub mae: f64,
     pub mfe: f64,
     pub r_multiple: Option<f64>,

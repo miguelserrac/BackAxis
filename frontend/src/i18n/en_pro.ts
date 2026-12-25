@@ -242,7 +242,7 @@ export const enPro = {
     wfaModes: { rolling: "Rolling", anchored: "Anchored" } as Record<string, string>,
     runWfa: "Run walk-forward",
     wfe: "Walk-forward efficiency",
-    wfeHint: "Annualized OOS return / annualized IS return. Above ~50% is usually considered robust.",
+    wfeHint: "Annualized OOS return / annualized IS return. Above ~50% is usually considered robust. Not shown when the IS return is zero or negative.",
     cols: { fold: "Fold", train: "Train", test: "Test", params: "Best params", is: "IS", oos: "OOS", trades: "Trades" },
     oosCurve: "Stitched out-of-sample equity",
     oosOnly: "Only out-of-sample segments are concatenated; parameters are chosen on prior data.",

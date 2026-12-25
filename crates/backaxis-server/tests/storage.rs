@@ -13,7 +13,7 @@ use backaxis_engine::logbook::RunLog;
 use backaxis_engine::schemas::{BacktestRequest, Request, ScanRequest};
 use backaxis_engine::{backtest, builder, calendar, sample, scanner, Error, Result};
 use backaxis_server::data::retry::{backoff_delay, Failure, NetworkState, Retry};
-use backaxis_server::data::{clean, csv, Candles, DataProvider, Download};
+use backaxis_server::data::{clean, csv, DataProvider, Download};
 use backaxis_server::data::{market::MarketData, SECOND};
 use backaxis_server::store::{backup_database, list_backups, Snapshot, Store, SCHEMA, SCHEMA_VERSION};
 use common::synth::{days, make_ohlcv, ts, walk};
@@ -124,6 +124,28 @@ fn test_csv_parser_rejects_bad_files() {
     assert!(matches!(csv::parse("foo,bar\n1,2\n3,4"), Err(Error::Data { .. })));
     let text = "timestamp;open;high;low;close\n1704067200;1;2;0.5;1.5\n1704070800;1.5;2;1;1.8\n1704074400;1.8;2;1;1.2";
     assert_eq!(csv::infer_timeframe(&csv::parse(text).unwrap().0), "1h");
+}
+
+#[test]
+fn csv_rows_with_empty_cells_at_the_end_and_compact_dates() {
+    let parse = |text: &str| csv::parse(text).unwrap().0;
+    let plain = parse("Date,Open,High,Low,Close\n2024-01-02,1,3,0.5,2\n2024-01-03,2,4,1,3\n");
+    assert_eq!((plain.ts[0], plain.open[1]), (ts("2024-01-02"), 2.0));
+    for text in [
+        "Date,Open,High,Low,Close\n2024-01-02,1,3,0.5,2,\n2024-01-03,2,4,1,3,,\n",
+        "Date,Open,High,Low,Close\n2024-01-02,1,3,0.5,2\n2024-01-03,2,4,1,3,\n",
+        "Date,Open,High,Low,Close,\n2024-01-02,1,3,0.5,2,\n2024-01-03,2,4,1,3,\n",
+        "Date;Open;High;Low;Close\n20240102;1;3;0.5;2;\n20240103;2;4;1;3;\n",
+        // An index without a name, as pandas writes it.
+        "Date,Open,High,Low,Close\n0,2024-01-02,1,3,0.5,2\n1,2024-01-03,2,4,1,3\n",
+    ] {
+        assert_eq!(parse(text), plain, "{text}");
+    }
+    let timed = parse("Date,Open,High,Low,Close\n20240102 10:30,1,3,0.5,2\n20240102 11:30,2,4,1,3\n");
+    assert_eq!(timed.ts, [ts("2024-01-02T10:30"), ts("2024-01-02T11:30")]);
+    // Numbers that are not dates are still Unix times.
+    let unix = parse("time,open,high,low,close\n86400000,1,3,0.5,2\n86486400,2,4,1,3\n");
+    assert_eq!(unix.ts, [86_400_000, 86_486_400]);
 }
 
 /// Hourly candles from Binance's and OKX's public formats; Binance is restricted.
@@ -295,19 +317,44 @@ fn incomplete_repeated_and_inconsistent_bars_are_repaired() {
     assert_eq!(names, ["duplicates=1", "missing=1", "non_positive=1", "ohlc_repaired=1"]);
 }
 
-/// Defect D5 of the Python version, kept until it is decided: the tail of a price-return series is
-/// not downloaded from its last candle.
+/// The last candle may have been saved while it was forming: the next download replaces it.
 #[test]
-fn price_return_tail_starts_at_the_end_of_the_range() {
-    let (_dir, store) = temp_store();
-    let fake = FakeProvider::walk();
-    let md = market(&store, fake.clone());
+fn the_last_candle_is_corrected_in_both_adjustments() {
     for adjustment in ["total_return", "price_return"] {
-        candles_as(&md, "AAPL", "2018-01-01", "2018-06-30T12:00", Some(adjustment), &RunLog::default()).unwrap();
+        let (_dir, store) = temp_store();
+        let data = walk(&days("2018-01-01", 300), 7);
+        let forming = ts("2018-06-30");
+        let fake = FakeProvider::new("yfinance", move |c| {
+            let mut df = data.between(c.start, c.end);
+            if c.end < forming + calendar::DAY {
+                *df.close.last_mut().unwrap() = 1.0;
+            }
+            Ok(df)
+        });
+        let md = market(&store, fake);
+        let get = |end| {
+            let df = candles_as(&md, "AAPL", "2018-01-01", end, Some(adjustment), &RunLog::default()).unwrap();
+            df.close[df.ts.binary_search(&forming).unwrap()]
+        };
+        assert_eq!(get("2018-06-30T12:00"), 1.0);
+        assert!(get("2018-09-30") > 10.0, "{adjustment}");
     }
-    store.delete_series("AAPL", None).unwrap();
-    candles_as(&md, "AAPL", "2018-01-01", "2018-09-30", Some("price_return"), &RunLog::default()).unwrap();
-    assert_eq!(fake.calls().last().unwrap().start, ts("2018-06-30T12:00"));
+}
+
+/// Releases before 0.8.0 stored bars of three days from Bitstamp as weekly ones.
+#[test]
+fn weekly_candles_of_bitstamp_are_downloaded_again() {
+    let (_dir, store) = temp_store();
+    let wrong: Vec<i64> = (0..100).map(|k| ts("2023-01-02") + 3 * k * calendar::DAY).collect();
+    store.upsert_candles("BTC/USD", "1wk", &walk(&wrong, 1)).unwrap();
+    store.set_meta("BTC/USD", "1wk", "ccxt:bitstamp", (wrong[0], wrong[99]), None).unwrap();
+    let weeks: Vec<i64> = (0..60).map(|k| ts("2023-01-02") + 7 * k * calendar::DAY).collect();
+    let data = walk(&weeks, 2);
+    let md = market(&store, FakeProvider::new("kraken", move |c| Ok(data.between(c.start, c.end))));
+    let (start, end) = (When::Date("2023-01-02"), When::Date("2023-06-30"));
+    let query = Query { symbol: "BTC/USD", timeframe: "1wk", start, end, ..Query::default() };
+    let df = md.get_candles(&query, &RunLog::default()).unwrap();
+    assert!(df.len() == 26 && df.ts.windows(2).all(|w| w[1] - w[0] == 7 * calendar::DAY));
 }
 
 // ------------------------------------------------------------------------- SQLite
@@ -470,6 +517,7 @@ fn test_backup_roundtrip_and_snapshots() {
     let id = a
         .save_backtest(&Snapshot {
             name: "snap",
+            created_at: Some(1_600_000_000),
             request: json!({"symbol": "SPY"}),
             summary: json!({"sharpe": 1.2}),
             tags: json!(["v1"]),
@@ -487,6 +535,7 @@ fn test_backup_roundtrip_and_snapshots() {
     assert_eq!(b.list_custom_strategies().unwrap()[0]["spec"], spec);
     let snap = &b.list_backtests(true).unwrap()[0];
     assert_eq!(snap["tags"], json!(["v1", "best"]));
+    assert_eq!(snap["created_at"], 1_600_000_000);
     assert!(snap["notes"] == "edited" && snap["curve"][1] == json!([2, 101.0]));
     assert!(matches!(b.import_backup(&json!({"format": "x"}), true), Err(Error::Value(_))));
     // Replacing leaves only the contents of the file.
@@ -557,7 +606,10 @@ fn backups_of_python_releases_are_restored() {
         for key in ["settings", "watchlists"] {
             assert_eq!(again[key], file[key], "{key}");
         }
-        assert_eq!(again["snapshots"].as_array().unwrap().len(), 2);
+        assert_eq!(rows(&again["snapshots"]).len(), 2);
+        for (ours, theirs) in rows(&again["snapshots"]).iter().zip(rows(&file["snapshots"])) {
+            assert_eq!([&ours["name"], &ours["created_at"]], [&theirs["name"], &theirs["created_at"]]);
+        }
         assert_eq!(again["custom_strategies"].as_array().unwrap().len(), 2);
         if let Some(trades) = file.get("paper_trades") {
             assert_eq!(&again["paper_trades"], trades);
@@ -627,17 +679,21 @@ fn stored_builder_strategies_compile() {
     assert!(compiled > 0);
 }
 
-/// Provider answers without candles are remembered as covered, as in Python (D9).
+/// A range without any candle is not remembered as downloaded, not even one left by an older release.
 #[test]
-fn empty_answers_report_no_data() {
-    struct Nothing;
-    impl DataProvider for Nothing {
-        fn fetch(&self, _: &Download<'_>) -> Result<Candles> {
-            Ok(Candles { source: "okx".into(), ..Candles::default() })
-        }
-    }
+fn empty_answers_are_asked_again() {
     let (_dir, store) = temp_store();
-    let md = MarketData::with_providers(store, Arc::new(Nothing), Arc::new(Nothing));
+    store.set_meta("SOL/USDT", "1d", "ccxt:okx", (ts("2016-01-01"), ts("2021-12-31")), None).unwrap();
+    let md = market(&store, FakeProvider::new("okx", |_| Ok(Default::default())));
     let e = candles(&md, "SOL/USDT", "2016-01-01", "2021-12-31").unwrap_err();
     assert_eq!(e.to_string(), "No data for SOL/USDT (1d) between 2016-01-01 and 2021-12-31");
+    let md = market(&store, FakeProvider::walk());
+    assert!(candles(&md, "SOL/USDT", "2016-01-01", "2021-12-31").unwrap().len() > 2000);
+    // An empty head before the first candle is known.
+    let fake = FakeProvider::new("okx", |_| Ok(Default::default()));
+    let md = market(&store, fake.clone());
+    for _ in 0..2 {
+        candles(&md, "SOL/USDT", "2014-01-01", "2021-12-31").unwrap();
+    }
+    assert_eq!(fake.calls().len(), 1);
 }

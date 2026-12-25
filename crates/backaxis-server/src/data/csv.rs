@@ -16,7 +16,8 @@ const MISSING: [&str; 19] = [
     "NULL", "NaN", "None", "n/a", "nan", "null",
 ];
 
-const DATE_FORMATS: [&str; 22] = [
+const DATE_FORMATS: [&str; 23] = [
+    "%Y%m%d",
     "%Y-%m-%d",
     "%Y/%m/%d",
     "%Y.%m.%d",
@@ -130,12 +131,15 @@ fn records(text: &str, separator: char) -> Vec<(usize, Vec<String>)> {
 }
 
 /// Date column in UTC seconds. All the dates must be written like the first one; the others are
-/// left out. Numbers are Unix times in seconds or milliseconds.
+/// left out. Numbers are Unix times in seconds or milliseconds, or dates like `20240102`.
 fn dates(cells: &[&str]) -> Vec<Option<i64>> {
     let present = |c: &&str| !MISSING.contains(c);
     let numbers: Option<Vec<Option<f64>>> =
         cells.iter().map(|c| if present(c) { c.parse().ok().map(Some) } else { Some(None) }).collect();
-    if let Some(numbers) = numbers {
+    let compact =
+        |c: &str| c.len() == 8 && c.bytes().all(|b| b.is_ascii_digit()) && (c.starts_with("19") || c.starts_with("20"));
+    let has_dates = cells.iter().any(present) && cells.iter().filter(|c| present(c)).all(|c| compact(c));
+    if let Some(numbers) = numbers.filter(|_| !has_dates) {
         let largest = numbers.iter().flatten().fold(0.0_f64, |m, x| m.max(x.abs()));
         let unit = if largest > 1e11 { 1000.0 } else { 1.0 };
         return numbers.into_iter().map(|x| x.filter(|x| x.is_finite()).map(|x| (x / unit).floor() as i64)).collect();
@@ -155,9 +159,13 @@ pub fn parse(text: &str) -> Result<(Frame, Repairs)> {
     let separator = separator.ok_or_else(|| unreadable("Could not determine delimiter".into()))?;
     let mut rows = records(text, separator).into_iter();
     let header = rows.next().map(|r| r.1).unwrap_or_default();
-    let rows: Vec<_> = rows.collect();
-    // Like pandas: when the rows are longer than the header, their first cells are taken as an
-    // index, which shifts the columns (see D11 in the migration notes).
+    let mut rows: Vec<_> = rows.collect();
+    // Separators at the end of the rows add empty cells.
+    let extra = |r: &[String]| r.iter().skip(header.len()).all(|c| c.trim().is_empty());
+    if rows.iter().all(|r| extra(&r.1)) {
+        rows.iter_mut().for_each(|r| r.1.truncate(header.len()));
+    }
+    // Like pandas: when the rows are longer than the header, their first cells are an index.
     let shift = rows.first().map_or(0, |r| r.1.len().saturating_sub(header.len()));
     let width = header.len() + shift;
     if let Some((line, row)) = rows.iter().find(|r| r.1.len() > width) {

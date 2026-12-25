@@ -9,6 +9,7 @@ use std::time::Instant;
 use serde_json::{json, Map, Value};
 
 use crate::assets::{detect_source, normalize_symbol, profile, Source};
+use crate::backtest::strategy_benchmark;
 use crate::calendar::DAY;
 use crate::context;
 use crate::engine::Direction;
@@ -88,15 +89,13 @@ fn scan_symbol(host: &dyn Host, req: &ScanRequest, sym: &str, choices: &[Choice<
     } else {
         start_for(&req.timeframe, req.lookback_bars, prof.asset_class == "crypto", now)
     };
-    let query = |symbol, adjustment| Query {
-        symbol,
-        timeframe: &req.timeframe,
-        start: When::At(start),
-        adjustment,
-        ..Query::default()
+    let load = |symbol: &str| {
+        let adjustment = Some(req.price_adjustment.as_str());
+        let start = When::At(start);
+        host.candles(&Query { symbol, timeframe: &req.timeframe, start, adjustment, ..Query::default() }, &log)
     };
     let bar = timeframe::seconds(&req.timeframe).unwrap_or(DAY);
-    let loaded = host.candles(&query(sym, Some(&req.price_adjustment)), &log).and_then(|df| {
+    let loaded = load(sym).and_then(|df| {
         let df = last_closed(df, bar, now);
         let df = df.slice(df.len().saturating_sub(req.lookback_bars), df.len());
         if df.len() < 30 {
@@ -125,7 +124,7 @@ fn scan_symbol(host: &dyn Host, req: &ScanRequest, sym: &str, choices: &[Choice<
     let run = |c: &Choice<'_>| -> Result<(&'static str, Option<bool>)> {
         let mut ctx = StrategyCtx::default();
         if c.1.needs_benchmark {
-            let b = host.candles(&query(&prof.benchmark, None), &log)?;
+            let b = load(&strategy_benchmark(&c.2, &prof))?;
             ctx.benchmark_close = Some(Arc::new(align(&b.ts, &b.close, &df.ts)));
         }
         let signal = classify_signal(&c.1.run(&df, &c.2, &ctx)?, last, req.direction);
