@@ -240,6 +240,34 @@ store both; the journal flags a snapshot when the cached candles in its range
 match neither (*Data updated since this capture*). Snapshots saved before 0.8.0
 only have the exact hash.
 
+### 4.5 Deflated Sharpe ratio (DSR)
+
+The best of many combinations looks good even when none of them has any skill. The
+deflated Sharpe ratio (Bailey and López de Prado, 2014) is the probability that the
+true Sharpe ratio of the best combination of a grid is above the best one expected
+from luck. With the Sharpe ratio per bar (`SR`, not annualized):
+
+```
+PSR(SR*) = Φ( (SR − SR*)·√(T−1) / √(1 − g3·SR + ((g4−1)/4)·SR²) )
+SR0      = √V · [ (1−γ)·Φ⁻¹(1 − 1/N) + γ·Φ⁻¹(1 − 1/(N·e)) ]
+DSR      = PSR(SR0)
+MinTRL   = 1 + (1 − g3·SR + ((g4−1)/4)·SR²) · (Φ⁻¹(0.95) / (SR − SR0))²
+```
+
+* `T` is the number of bar returns, `g3` their skewness and `g4` their kurtosis (3 for
+  a normal distribution, that is, the excess kurtosis of the metrics plus 3).
+* `N` is the number of combinations with a defined Sharpe ratio (one that never trades
+  has none), `V` the sample variance of their Sharpe ratios, and `γ = 0.5772156649`.
+* The best combination is the one with the highest value of the chosen objective.
+* With an in-sample / out-of-sample split only in-sample bars are used.
+* `MinTRL` is the number of returns needed for 95 % confidence, rounded up.
+* The DSR is not reported with `N < 2`, `T < 30` or a result that is not finite, and
+  `MinTRL` is not reported when `SR ≤ SR0`.
+
+**Limits.** The formula takes the trials as independent. Neighbouring cells of a grid are
+not: counting them all as separate trials makes the DSR stricter than it should be.
+It does not correct for biases of the data itself (see section 7).
+
 ---
 
 ## 5. Portfolio currency conversion

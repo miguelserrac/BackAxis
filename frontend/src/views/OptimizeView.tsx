@@ -14,6 +14,7 @@ import type { CellMetrics, GridAxis, OptimizeCell, OptimizeResult, WalkForwardRe
 import { buildRequest, useApp } from "../store/app";
 import { PopOutButton } from "../components/windows/PopOutButton";
 import { JobProgress } from "../components/ui/JobProgress";
+import { SkillPanel } from "../components/optimize/SkillPanel";
 import { useJob } from "../hooks/useJob";
 import { LONG_RUN_MS } from "../lib/constants";
 import { notify } from "../lib/notify";
@@ -419,117 +420,124 @@ export function OptimizeView() {
             </div>
           ) : !result || !grid || !stats ? (
             <EmptyState icon={<Grid3x3 className="h-5 w-5" />} title={t("optimize.emptyTitle")} body={t("optimize.emptyBody")} />
-          ) : result.y ? (
-            <div className="flex h-full min-h-0 flex-col p-4">
-              <div className="flex min-h-0 flex-1">
-                <div className="flex w-10 items-center justify-center">
-                  <span className="-rotate-90 text-[11px] font-medium whitespace-nowrap text-ink-2">{xLabel(result.y.key)}</span>
-                </div>
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div
-                    key={`${view}-${segment}-${metric}`}
-                    className="grid min-h-0 flex-1 gap-[2px]"
-                    style={{ gridTemplateColumns: `44px repeat(${result.x.values.length}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${result.y.values.length}, minmax(0, 1fr)) 22px` }}
-                    onMouseLeave={() => setHover(null)}
-                  >
-                    {[...result.y.values].reverse().map((yv, ri) => (
-                      <div key={`row-${yv}`} className="contents">
-                        <div className="num flex items-center justify-end pr-2 text-[10.5px] text-ink-3">{yv}</div>
-                        {result.x.values.map((xv, ci) => {
-                          const key = `${xv}|${yv}`;
-                          const c = grid.get(key);
-                          const v = values.get(key) ?? null;
-                          const isBest = c === stats.best;
-                          return (
-                            <button
-                              key={key}
-                              onMouseEnter={() => setHover(c ?? null)}
-                              onClick={() => c && apply(c)}
-                              disabled={!c?.valid}
-                              className={clsx(
-                                "cell-in num relative flex min-h-0 items-center justify-center overflow-hidden rounded-[2px] text-[10px] transition-[transform,box-shadow] duration-150 hover:z-10 hover:scale-[1.08] hover:shadow-[var(--shadow-lg)]",
-                                c?.valid ? "text-ink" : "cursor-not-allowed bg-[repeating-linear-gradient(45deg,var(--surface-3),var(--surface-3)_3px,transparent_3px,transparent_6px)]",
-                                isBest && "ring-2 ring-ink ring-offset-1 ring-offset-[var(--surface-solid)]",
-                              )}
-                              style={{
-                                background: c?.valid ? cellColor(v, stats.min, stats.max, metricDef.diverging, theme === "dark") : undefined,
-                                animationDelay: `${Math.min((ri + ci) * 14, 700)}ms`,
-                              }}
-                            >
-                              {result.x.values.length <= 14 && result.y!.values.length <= 16 && c?.valid ? metricDef.f(v).replace("%", "") : ""}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ))}
-                    <div />
-                    {result.x.values.map((xv) => (
-                      <div key={`x-${xv}`} className="num flex items-center justify-center text-[10.5px] text-ink-3">
-                        {xv}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-1 text-center text-[11px] font-medium text-ink-2">{xLabel(result.x.key)}</div>
-                </div>
-              </div>
-              <div className="mt-3 flex items-center gap-4 border-t border-line pt-3 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="num text-ink-3">{metricDef.f(stats.min)}</span>
-                  <div
-                    className="h-2 w-40 rounded-full"
-                    style={{
-                      background: `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1]
-                        .map((f) => cellColor(stats.min + (stats.max - stats.min) * f, stats.min, stats.max, metricDef.diverging, theme === "dark"))
-                        .join(", ")})`,
-                    }}
-                  />
-                  <span className="num text-ink-3">{metricDef.f(stats.max)}</span>
-                  {view === "plateau" && <Badge>{t("optimizePro.view.plateau")}</Badge>}
-                  {hasOos && <Badge>{t(`optimizePro.segment.${segment}`)}</Badge>}
-                </div>
-                <div className="ml-auto min-h-5">
-                  {hover?.valid ? (
-                    <span className="num flex flex-wrap items-center gap-3 text-[11px] text-ink-2">
-                      <Badge tone="accent">
-                        {result.x.key}={hover.x} · {result.y.key}={hover.y}
-                      </Badge>
-                      <span>
-                        {t("optimize.cell.ret")} {fmt.pct(hover.metrics!.total_return_pct, 1)}
-                      </span>
-                      <span>
-                        {t("optimize.cell.sharpe")} {fmt.num(hover.metrics!.sharpe)}
-                        {hover.oos && ` · OOS ${fmt.num(hover.oos.sharpe)}`}
-                      </span>
-                      <span>
-                        {t("optimize.cell.maxDD")} {fmt.pct(hover.metrics!.max_drawdown_pct, 1, false)}
-                      </span>
-                      <span>
-                        {t("optimize.cell.trades")} {hover.metrics!.total_trades}
-                      </span>
-                    </span>
-                  ) : hover ? (
-                    <span className="text-[11px] text-ink-3">{t("optimize.invalid")}</span>
-                  ) : (
-                    <span className="text-[11px] text-ink-3">{view === "plateau" ? t("optimizePro.plateauHint") : t("optimize.hover")}</span>
-                  )}
-                </div>
-              </div>
-            </div>
           ) : (
-            <div className="h-full p-4">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={result.cells.map((c) => ({ x: c.x, v: values.get(`${c.x}|`) ?? null, c }))} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
-                  <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
-                  <XAxis dataKey="x" tick={{ fontSize: 10, fill: "var(--chart-text)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-                  <YAxis tick={{ fontSize: 10, fill: "var(--chart-text)" }} tickLine={false} axisLine={false} width={48} />
-                  <Tooltip contentStyle={{ background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 11 }} formatter={(v) => [metricDef.f(Number(v)), metricLabel(metric)]} labelFormatter={(l) => `${result.x.key} = ${l}`} />
-                  <Bar dataKey="v" radius={[3, 3, 0, 0]} onClick={(d) => apply((d as unknown as { c: OptimizeCell }).c)} cursor="pointer">
-                    {result.cells.map((c, i) => (
-                      <Cell key={i} fill={c === stats.best ? "var(--accent)" : (values.get(`${c.x}|`) ?? 0) >= 0 ? "var(--pos)" : "var(--neg)"} fillOpacity={c === stats.best ? 1 : 0.55} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="min-h-0 flex-1">
+                {result.y ? (
+                  <div className="flex h-full min-h-0 flex-col p-4">
+                    <div className="flex min-h-0 flex-1">
+                      <div className="flex w-10 items-center justify-center">
+                        <span className="-rotate-90 text-[11px] font-medium whitespace-nowrap text-ink-2">{xLabel(result.y.key)}</span>
+                      </div>
+                      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                        <div
+                          key={`${view}-${segment}-${metric}`}
+                          className="grid min-h-0 flex-1 gap-[2px]"
+                          style={{ gridTemplateColumns: `44px repeat(${result.x.values.length}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${result.y.values.length}, minmax(0, 1fr)) 22px` }}
+                          onMouseLeave={() => setHover(null)}
+                        >
+                          {[...result.y.values].reverse().map((yv, ri) => (
+                            <div key={`row-${yv}`} className="contents">
+                              <div className="num flex items-center justify-end pr-2 text-[10.5px] text-ink-3">{yv}</div>
+                              {result.x.values.map((xv, ci) => {
+                                const key = `${xv}|${yv}`;
+                                const c = grid.get(key);
+                                const v = values.get(key) ?? null;
+                                const isBest = c === stats.best;
+                                return (
+                                  <button
+                                    key={key}
+                                    onMouseEnter={() => setHover(c ?? null)}
+                                    onClick={() => c && apply(c)}
+                                    disabled={!c?.valid}
+                                    className={clsx(
+                                      "cell-in num relative flex min-h-0 items-center justify-center overflow-hidden rounded-[2px] text-[10px] transition-[transform,box-shadow] duration-150 hover:z-10 hover:scale-[1.08] hover:shadow-[var(--shadow-lg)]",
+                                      c?.valid ? "text-ink" : "cursor-not-allowed bg-[repeating-linear-gradient(45deg,var(--surface-3),var(--surface-3)_3px,transparent_3px,transparent_6px)]",
+                                      isBest && "ring-2 ring-ink ring-offset-1 ring-offset-[var(--surface-solid)]",
+                                    )}
+                                    style={{
+                                      background: c?.valid ? cellColor(v, stats.min, stats.max, metricDef.diverging, theme === "dark") : undefined,
+                                      animationDelay: `${Math.min((ri + ci) * 14, 700)}ms`,
+                                    }}
+                                  >
+                                    {result.x.values.length <= 14 && result.y!.values.length <= 16 && c?.valid ? metricDef.f(v).replace("%", "") : ""}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ))}
+                          <div />
+                          {result.x.values.map((xv) => (
+                            <div key={`x-${xv}`} className="num flex items-center justify-center text-[10.5px] text-ink-3">
+                              {xv}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="mt-1 text-center text-[11px] font-medium text-ink-2">{xLabel(result.x.key)}</div>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex items-center gap-4 border-t border-line pt-3 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="num text-ink-3">{metricDef.f(stats.min)}</span>
+                        <div
+                          className="h-2 w-40 rounded-full"
+                          style={{
+                            background: `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1]
+                              .map((f) => cellColor(stats.min + (stats.max - stats.min) * f, stats.min, stats.max, metricDef.diverging, theme === "dark"))
+                              .join(", ")})`,
+                          }}
+                        />
+                        <span className="num text-ink-3">{metricDef.f(stats.max)}</span>
+                        {view === "plateau" && <Badge>{t("optimizePro.view.plateau")}</Badge>}
+                        {hasOos && <Badge>{t(`optimizePro.segment.${segment}`)}</Badge>}
+                      </div>
+                      <div className="ml-auto min-h-5">
+                        {hover?.valid ? (
+                          <span className="num flex flex-wrap items-center gap-3 text-[11px] text-ink-2">
+                            <Badge tone="accent">
+                              {result.x.key}={hover.x} · {result.y.key}={hover.y}
+                            </Badge>
+                            <span>
+                              {t("optimize.cell.ret")} {fmt.pct(hover.metrics!.total_return_pct, 1)}
+                            </span>
+                            <span>
+                              {t("optimize.cell.sharpe")} {fmt.num(hover.metrics!.sharpe)}
+                              {hover.oos && ` · OOS ${fmt.num(hover.oos.sharpe)}`}
+                            </span>
+                            <span>
+                              {t("optimize.cell.maxDD")} {fmt.pct(hover.metrics!.max_drawdown_pct, 1, false)}
+                            </span>
+                            <span>
+                              {t("optimize.cell.trades")} {hover.metrics!.total_trades}
+                            </span>
+                          </span>
+                        ) : hover ? (
+                          <span className="text-[11px] text-ink-3">{t("optimize.invalid")}</span>
+                        ) : (
+                          <span className="text-[11px] text-ink-3">{view === "plateau" ? t("optimizePro.plateauHint") : t("optimize.hover")}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="h-full p-4">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={result.cells.map((c) => ({ x: c.x, v: values.get(`${c.x}|`) ?? null, c }))} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+                        <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
+                        <XAxis dataKey="x" tick={{ fontSize: 10, fill: "var(--chart-text)" }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
+                        <YAxis tick={{ fontSize: 10, fill: "var(--chart-text)" }} tickLine={false} axisLine={false} width={48} />
+                        <Tooltip contentStyle={{ background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 11 }} formatter={(v) => [metricDef.f(Number(v)), metricLabel(metric)]} labelFormatter={(l) => `${result.x.key} = ${l}`} />
+                        <Bar dataKey="v" radius={[3, 3, 0, 0]} onClick={(d) => apply((d as unknown as { c: OptimizeCell }).c)} cursor="pointer">
+                          {result.cells.map((c, i) => (
+                            <Cell key={i} fill={c === stats.best ? "var(--accent)" : (values.get(`${c.x}|`) ?? 0) >= 0 ? "var(--pos)" : "var(--neg)"} fillOpacity={c === stats.best ? 1 : 0.55} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+              <SkillPanel result={result} />
             </div>
           )}
         </Card>

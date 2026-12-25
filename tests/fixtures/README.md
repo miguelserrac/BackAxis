@@ -32,3 +32,13 @@ The scanner stores the day of the recording in an error message: `RECORDED_AT` i
 moment (run the scripts with `faketime '2026-12-24 18:30:00'` to keep it).
 
 Never edit a fixture by hand to make a test pass.
+
+## Added after the recording
+
+The Python engine never had these fields. They were inserted with a script that takes them from the
+answers of the Rust engine and leaves every other recorded value as it was; their own tests check them
+against reference values.
+
+| Release | Files | Added |
+| --- | --- | --- |
+| 0.9.0 | `optimize`, `server/api`, `server/mcp` | `dsr`, and the warning of a low deflated Sharpe ratio |

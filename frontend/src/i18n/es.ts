@@ -4,6 +4,7 @@ import { esMcp } from "./es_mcp";
 import { esWindows } from "./es_windows";
 import { esRobust } from "./es_robust";
 import { esDaily } from "./es_daily";
+import { esSkill } from "./es_skill";
 
 /** Diccionario en español (castellano). Debe tener exactamente las mismas claves que `en`. */
 export const es: Dictionary = {
@@ -12,6 +13,7 @@ export const es: Dictionary = {
   ...esMcp,
   ...esRobust,
   ...esDaily,
+  ...esSkill,
   common: {
     backtest: "Backtest",
     buyHold: "Buy & Hold",

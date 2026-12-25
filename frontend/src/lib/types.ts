@@ -399,12 +399,25 @@ export interface OptimizeCell {
   oos?: CellMetrics;
 }
 
+/** Deflated Sharpe ratio of the best combination; Sharpe ratios are annualized. */
+export interface DeflatedSharpe {
+  probability: number;
+  sharpe: number;
+  expected_max_sharpe: number;
+  trials: number;
+  bars: number;
+  /** Null when the Sharpe ratio is not above the one expected from luck. */
+  min_track_record_bars: number | null;
+  min_track_record_years: number | null;
+}
+
 export interface OptimizeResult {
   x: { key: string; values: number[] };
   y: { key: string; values: number[] } | null;
   metric: keyof CellMetrics;
   cells: OptimizeCell[];
   best: OptimizeCell | null;
+  dsr: DeflatedSharpe | null;
   base_params: Record<string, ParamValue>;
   elapsed_ms: number;
   combinations: number;

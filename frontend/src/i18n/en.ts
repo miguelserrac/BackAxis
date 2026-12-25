@@ -3,6 +3,7 @@ import { enMcp } from "./en_mcp";
 import { enWindows } from "./en_windows";
 import { enRobust } from "./en_robust";
 import { enDaily } from "./en_daily";
+import { enSkill } from "./en_skill";
 
 /** English dictionary: the source of truth for every translation key. */
 const enBase = {
@@ -568,7 +569,7 @@ const enBase = {
   },
 };
 
-export const en = { ...enBase, ...enPro, ...enWindows, ...enMcp, ...enRobust, ...enDaily };
+export const en = { ...enBase, ...enPro, ...enWindows, ...enMcp, ...enRobust, ...enDaily, ...enSkill };
 
 type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 export type Dictionary = Widen<typeof en>;
@@ -577,3 +578,4 @@ export type DictionaryWindows = Widen<typeof enWindows>;
 export type DictionaryMcp = Widen<typeof enMcp>;
 export type DictionaryRobust = Widen<typeof enRobust>;
 export type DictionaryDaily = Widen<typeof enDaily>;
+export type DictionarySkill = Widen<typeof enSkill>;

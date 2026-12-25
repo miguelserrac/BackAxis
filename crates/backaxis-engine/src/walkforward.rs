@@ -58,7 +58,7 @@ pub fn walk_forward(host: &dyn Host, req: &WalkForwardRequest, max_workers: Opti
         // In-sample: only data up to the end of the training window.
         let train = df.slice(train_start, test_start);
         let train_ctx = prep.ctx.slice(train_start, test_start);
-        let grid = Grid { df: &train, strategy, cfg, ctx: &train_ctx, ppy: prep.ppy, cut: None };
+        let grid = Grid { df: &train, strategy, cfg, ctx: &train_ctx, ppy: prep.ppy, cut: None, stats: false };
         let (cells, _) = grid.run(&combos, max_workers)?;
         let Some(best) = best_cell(&cells, ranking) else {
             log.warn(tr!("Fold {k}: no valid parameter combination", k = k));

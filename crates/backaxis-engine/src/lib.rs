@@ -21,6 +21,7 @@ pub mod metrics;
 pub mod montecarlo;
 pub mod num;
 pub mod optimizer;
+pub mod overfitting;
 pub mod portfolio;
 pub mod quality;
 pub mod repro;

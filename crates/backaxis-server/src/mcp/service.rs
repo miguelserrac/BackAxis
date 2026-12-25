@@ -712,6 +712,7 @@ impl McpService {
             "ranking": if result["split"].is_object() { "in-sample" } else { "full period" },
             "base_params": result["base_params"],
             "top": top.collect::<Vec<_>>(),
+            "dsr": result["dsr"],
             "warnings": optimization_warnings(&valid, &metric, &result),
             "elapsed_ms": result["elapsed_ms"],
         }))

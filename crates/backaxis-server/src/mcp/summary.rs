@@ -182,6 +182,14 @@ pub fn optimization_warnings(valid: &[&Value], metric: &str, result: &Value) -> 
     } else {
         out.push("Ranking used the full period without an out-of-sample check.".into());
     }
+    if let Some(p) = result["dsr"]["probability"].as_f64().filter(|p| *p < 0.95) {
+        out.push(format!(
+            "Deflated Sharpe ratio of {:.0}%: after {} trials the best Sharpe can be explained by luck (95% or more \
+             would be convincing).",
+            100.0 * p,
+            result["dsr"]["trials"]
+        ));
+    }
     for name in ["x", "y"] {
         let axis = &result[name];
         let values = rows(&axis["values"]);

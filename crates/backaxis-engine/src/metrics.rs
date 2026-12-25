@@ -67,12 +67,22 @@ fn present(v: &[f64]) -> Vec<f64> {
 }
 
 /// Annualized Sharpe ratio of returns without missing values.
-fn sharpe(r: &[f64], ppy: f64) -> Option<f64> {
+pub fn sharpe(r: &[f64], ppy: f64) -> Option<f64> {
     if r.len() < 2 {
         return None;
     }
     let sd = std(r, 1);
     (sd != 0.0 && sd.is_finite()).then(|| mean(r) / sd * ppy.sqrt())
+}
+
+/// Skewness and excess kurtosis of returns without missing values; `None` without variation.
+pub fn shape(r: &[f64]) -> Option<(f64, f64)> {
+    if r.len() <= 2 {
+        return None;
+    }
+    let (mu, sd) = (mean(r), std(r, 0));
+    let moment = |pow: fn(f64) -> f64| mean(&r.iter().map(|x| pow(x - mu)).collect::<Vec<_>>()) / pow(sd);
+    (sd > 0.0).then(|| (moment(pow3), moment(pow4) - 3.0))
 }
 
 fn sortino(r: &[f64], ppy: f64) -> Option<f64> {
@@ -227,14 +237,13 @@ pub fn compute(input: &Input<'_>) -> Metrics {
         sorted.sort_by(f64::total_cmp);
         let p5 = percentile_sorted(&sorted, 5.0);
         let tail: Vec<f64> = r.iter().copied().filter(|x| *x <= p5).collect();
-        let (mu, sd) = (mean(&r), std(&r, 0));
-        let moment = |pow: fn(f64) -> f64| mean(&r.iter().map(|x| pow(x - mu)).collect::<Vec<_>>()) / pow(sd);
+        let shape = shape(&r);
         tail_stats = [
             json_num(p5 * 100.0),
             json_num(percentile_sorted(&sorted, 1.0) * 100.0),
             avg(&tail, 100.0),
-            if sd > 0.0 { json_num(moment(pow3)) } else { Value::Null },
-            if sd > 0.0 { json_num(moment(pow4) - 3.0) } else { Value::Null },
+            opt_num(shape.map(|s| s.0)),
+            opt_num(shape.map(|s| s.1)),
         ];
     }
     for (k, v) in ["var_95_pct", "var_99_pct", "cvar_95_pct", "skewness", "kurtosis"].into_iter().zip(tail_stats) {

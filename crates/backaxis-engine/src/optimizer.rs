@@ -18,6 +18,7 @@ use crate::jobs;
 use crate::logbook::RunLog;
 use crate::metrics::{metric, Metrics};
 use crate::num::py_round;
+use crate::overfitting::{deflate, ReturnStats};
 use crate::schemas::{GridAxis, OptimizeRequest};
 use crate::strategies::{Params, Strategy, StrategyCtx};
 use crate::{calendar, tr};
@@ -57,6 +58,8 @@ pub struct Grid<'a> {
     pub ppy: f64,
     /// First out-of-sample bar; cells then rank on in-sample metrics.
     pub cut: Option<usize>,
+    /// Keeps the statistics of the bar returns that measure overfitting.
+    pub stats: bool,
 }
 
 pub struct Cell {
@@ -64,6 +67,8 @@ pub struct Cell {
     /// `None` for an invalid parameter combination.
     pub metrics: Option<Metrics>,
     pub oos: Option<Metrics>,
+    /// In-sample returns; only when the grid asks for them.
+    pub returns: Option<ReturnStats>,
 }
 
 fn cell_metrics(m: &Metrics) -> Metrics {
@@ -72,7 +77,7 @@ fn cell_metrics(m: &Metrics) -> Metrics {
 
 impl Grid<'_> {
     fn evaluate(&self, params: &Params) -> Result<Cell> {
-        let invalid = Cell { params: params.clone(), metrics: None, oos: None };
+        let invalid = Cell { params: params.clone(), metrics: None, oos: None, returns: None };
         let resolved = self.strategy.resolve_params(params)?;
         if self.strategy.validate(&resolved)?.is_some() {
             return Ok(invalid);
@@ -82,11 +87,13 @@ impl Grid<'_> {
             Err(e @ Error::Cancelled { .. }) => return Err(e),
             Err(_) => return Ok(invalid),
         };
+        let in_sample = &run.sim.equity[..self.cut.unwrap_or(run.sim.equity.len())];
+        let returns = self.stats.then(|| ReturnStats::of(in_sample));
         let Some(cut) = self.cut else {
-            return Ok(Cell { metrics: Some(cell_metrics(&run.metrics)), ..invalid });
+            return Ok(Cell { metrics: Some(cell_metrics(&run.metrics)), returns, ..invalid });
         };
         let split = analytics::split_metrics(&self.df.ts, &run.sim, cut, self.cfg.initial_capital, self.ppy);
-        Ok(Cell { metrics: Some(cell_metrics(&split.is)), oos: Some(cell_metrics(&split.oos)), ..invalid })
+        Ok(Cell { metrics: Some(cell_metrics(&split.is)), oos: Some(cell_metrics(&split.oos)), returns, ..invalid })
     }
 
     /// Evaluates every combination, in order, and returns a description of the mode used.
@@ -203,7 +210,15 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
     }
     jobs::set_total(total);
     let t0 = Instant::now();
-    let grid = Grid { df: &prep.df, strategy: &prep.strategy, cfg: &prep.cfg, ctx: &prep.ctx, ppy: prep.ppy, cut };
+    let grid = Grid {
+        df: &prep.df,
+        strategy: &prep.strategy,
+        cfg: &prep.cfg,
+        ctx: &prep.ctx,
+        ppy: prep.ppy,
+        cut,
+        stats: true,
+    };
     let (cells, mode) = grid.run(&axes.combos(&prep.params), max_workers)?;
     let elapsed = t0.elapsed().as_secs_f64();
     log.success(tr!(
@@ -214,6 +229,9 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
     ));
 
     let ranking = ranking_metric(&req.metric);
+    let best = best_cell(&cells, ranking);
+    let sharpes: Vec<f64> = cells.iter().filter_map(|c| c.returns.as_ref()?.sharpe).collect();
+    let dsr = best.and_then(|c| deflate(c.returns.as_ref()?, &sharpes));
     let describe = |c: &Cell| {
         let mut out = Map::new();
         out.insert("x".into(), c.params[axes.x.0].clone());
@@ -234,7 +252,8 @@ pub fn run_optimization(host: &dyn Host, req: &OptimizeRequest, max_workers: Opt
         "y": axes.y.as_ref().map(|(key, values)| json!({"key": key, "values": values})),
         "metric": ranking,
         "cells": cells.iter().map(describe).collect::<Vec<_>>(),
-        "best": best_cell(&cells, ranking).map(describe),
+        "best": best.map(describe),
+        "dsr": dsr.map(|d| d.to_json(prep.ppy)),
         "base_params": prep.params,
         "elapsed_ms": elapsed * 1000.0,
         "combinations": total,
