@@ -149,7 +149,13 @@ impl Diff {
                         None => self.fail(&format!("{path}.{k}"), x, &json!("<missing>")),
                     }
                 }
-                for k in b.keys().filter(|k| !a.contains_key(*k)) {
+                // The Python engine had no tolerant fingerprint: here it must exist, and its own
+                // tests check it.
+                let data = path.ends_with(".reproducibility.data");
+                if data && !b.get("tolerant").is_some_and(|t| t["shape"].is_string() && t["level"].is_array()) {
+                    self.fail(&format!("{path}.tolerant"), &json!("<a fingerprint>"), actual);
+                }
+                for k in b.keys().filter(|k| !a.contains_key(*k) && !(data && *k == "tolerant")) {
                     self.fail(&format!("{path}.{k}"), &json!("<missing>"), &b[k]);
                 }
             }

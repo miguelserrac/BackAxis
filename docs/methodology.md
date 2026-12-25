@@ -224,9 +224,21 @@ data_hash = SHA-256( "SYMBOL|timeframe|adjustment|"
                      ‖ OHLCV (float64 rounded to 8 decimals, little endian) )
 ```
 
-truncated to 24 hex characters, plus the bar count and range. Snapshots store
-it; the journal flags a snapshot when the cached candles in its range no longer
-produce the same hash (*Data updated since this capture*).
+truncated to 24 hex characters, plus the bar count and range.
+
+Yahoo recomputes the dividend adjustment for each request, so two downloads of
+the same Total Return series differ by a tiny factor per bar (up to 2.2 × 10⁻⁶
+measured) and have different hashes. The `tolerant` fingerprint ignores it:
+
+```
+shape = SHA-256( header ‖ timestamps ‖ per bar: ln(O/C), ln(H/C), ln(L/C) in steps of 10⁻⁶, volume )
+level = mean ln(close) of up to 32 consecutive blocks of bars, equal within 10⁻⁵
+```
+
+A revision of a single price or a new dividend is still detected. Snapshots
+store both; the journal flags a snapshot when the cached candles in its range
+match neither (*Data updated since this capture*). Snapshots saved before 0.8.0
+only have the exact hash.
 
 ---
 

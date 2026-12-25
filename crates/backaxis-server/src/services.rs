@@ -3,7 +3,7 @@
 use backaxis_engine::frame::Frame;
 use backaxis_engine::host::{Host, Query};
 use backaxis_engine::logbook::RunLog;
-use backaxis_engine::repro::data_hash;
+use backaxis_engine::repro::{data_hash, same_candles, tolerant_fingerprint};
 use backaxis_engine::strategies::{self, Strategy, STRATEGIES};
 use backaxis_engine::{builder, Result};
 use serde_json::{json, Value};
@@ -39,6 +39,7 @@ impl Services {
     }
 
     /// Compares the fingerprint of a snapshot with the candles stored now. Nothing is downloaded.
+    /// Snapshots of earlier versions only have the exact hash.
     pub fn check_data(&self, fingerprint: &Value) -> Result<Value> {
         let text = |key: &str| fingerprint[key].as_str();
         let time = |key: &str| fingerprint[key].as_i64();
@@ -54,7 +55,9 @@ impl Services {
             return Ok(json!({"status": "missing"}));
         }
         let current = data_hash(&df, symbol, tf, adjustment);
-        let status = if current == hash { "match" } else { "changed" };
+        let same = current == hash
+            || same_candles(&fingerprint["tolerant"], &tolerant_fingerprint(&df, symbol, tf, adjustment));
+        let status = if same { "match" } else { "changed" };
         Ok(json!({"status": status, "current_hash": current, "bars": df.len()}))
     }
 }

@@ -624,7 +624,7 @@ export interface CachedSeries {
 export interface Reproducibility {
   app_version: string;
   engine: string;
-  data: { data_hash: string; symbol: string; timeframe: string; adjustment: PriceAdjustment | null; bars: number; start: number | null; end: number | null };
+  data: { data_hash: string; tolerant?: { shape: string; level: (number | null)[] }; symbol: string; timeframe: string; adjustment: PriceAdjustment | null; bars: number; start: number | null; end: number | null };
   intrabar_policy: IntrabarPolicy;
   price_adjustment: PriceAdjustment | null;
   costs: Record<string, number | string | null>;

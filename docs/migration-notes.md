@@ -121,11 +121,16 @@ candles of August 1970 without any error.
 
 ### D13. Two downloads of the same adjusted series have different hashes
 
-Yahoo answers each request with slightly different adjusted closes (relative noise of about 3e-7).
+Yahoo answers each request with slightly different adjusted closes (relative noise of up to 2.2e-6 in
+long series).
 Three downloads of `SPY` with total return by the Python engine gave three `data_hash` values, and so
 did three by the Rust engine; with price return the six were identical. A snapshot is therefore marked
 as "data updated" after its candles are downloaded again, although nothing changed.
-**Open**: same behaviour. Hashing the prices without adjustment would change every stored hash.
+**Fixed** for new snapshots: `data_hash` is the same, and `reproducibility.data` has a second
+fingerprint, `tolerant`, that ignores this noise (see 4.4 in `docs/methodology.md`). The noise scales
+whole bars, so the proportions inside each bar are hashed exactly and the level of the closes is
+compared with a margin. Snapshots of earlier versions only have the exact hash and can still be marked.
+The Python engine has no equivalent: the comparison with the fixtures only requires the new field.
 
 ### D14. Walk-forward efficiency of losing parameters
 

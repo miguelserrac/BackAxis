@@ -19,7 +19,8 @@ use backaxis_engine::num::{mean, percentile, std};
 use backaxis_engine::optimizer::run_optimization;
 use backaxis_engine::portfolio::run_portfolio;
 use backaxis_engine::quality::inspect;
-use backaxis_engine::repro::data_hash;
+use backaxis_engine::repro::{data_hash, same_candles, tolerant_fingerprint};
+use backaxis_engine::rng::Rng;
 use backaxis_engine::scanner::{classify_signal, last_closed, run_scan};
 use backaxis_engine::schemas::{
     MonteCarloRequest, OptimizeRequest, PortfolioRequest, Request, ScanRequest, WalkForwardRequest,
@@ -680,6 +681,49 @@ fn test_data_hash_is_deterministic_and_sensitive() {
     let mut changed = df.clone();
     changed.close[100] += 0.01;
     assert_ne!(h, hash(&changed, "SPY", "total_return"));
+}
+
+#[test]
+fn tolerant_fingerprint_only_ignores_the_noise_of_adjusted_prices() {
+    let df = make_ohlcv(3000, 7);
+    let print = |df: &Frame, symbol| tolerant_fingerprint(df, symbol, "1d", Some("total_return"));
+    let reference = print(&df, "SPY");
+    let same = |df: &Frame| same_candles(&reference, &print(df, "SPY"));
+    let scale = |df: &mut Frame, i: usize, f: f64| {
+        for x in [&mut df.open, &mut df.high, &mut df.low, &mut df.close] {
+            x[i] *= f;
+        }
+    };
+    // Each download scales every bar by a slightly different factor.
+    let mut rng = Rng::new(3);
+    for _ in 0..50 {
+        let mut noisy = df.clone();
+        (0..df.len()).for_each(|i| scale(&mut noisy, i, 1.0 + (rng.random() - 0.5) * 5e-6));
+        assert_ne!(data_hash(&noisy, "SPY", "1d", None), data_hash(&df, "SPY", "1d", None));
+        assert!(same(&noisy));
+    }
+    // Any revision of one candle is seen.
+    for i in [0, 1234, 2999] {
+        for column in 0..5 {
+            let mut revised = df.clone();
+            let columns =
+                [&mut revised.open, &mut revised.high, &mut revised.low, &mut revised.close, &mut revised.volume];
+            columns.into_iter().nth(column).unwrap()[i] *= 1.0001;
+            assert!(!same(&revised), "column {column} of bar {i}");
+        }
+    }
+    // A new dividend scales all the bars before it.
+    for until in [100, 1500, 3000] {
+        let mut paid = df.clone();
+        (0..until).for_each(|i| scale(&mut paid, i, 0.999));
+        assert!(!same(&paid));
+    }
+    let mut late = df.clone();
+    late.ts[5] += 60;
+    assert!(!same(&late) && !same(&df.slice(1, 3000)) && !same(&Frame::default()));
+    assert!(!same_candles(&reference, &print(&df, "QQQ")));
+    // Snapshots of earlier versions have none.
+    assert!(!same_candles(&json!(null), &reference) && !same_candles(&json!(null), &json!(null)));
 }
 
 // --------------------------------------------------------------------------------- scanner

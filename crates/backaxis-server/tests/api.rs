@@ -342,10 +342,26 @@ fn test_snapshot_data_check_detects_changed_history() {
     assert_eq!(saved[0]["repro"]["data"]["data_hash"], repro["data"]["data_hash"]);
     let status = || ok(s.get("/api/backtests/data-check"))[id.to_string()]["status"].clone();
     assert_eq!(status(), "match");
-    // A revised candle inside the snapshot's range changes the fingerprint.
+    // A snapshot of an earlier version only has the exact hash.
+    let mut old = repro.clone();
+    old["data"].as_object_mut().unwrap().remove("tolerant").unwrap();
+    let old = ok(s.post("/api/backtests", &json!({"name": "old", "request": req, "repro": old})))["id"].clone();
+    // The adjusted prices of another download differ in the last digits.
     let store = s.app.services.store();
     let (start, end) = (repro["data"]["start"].as_i64(), repro["data"]["end"].as_i64());
-    let mut revised = store.load_candles("SPY", "1d", start, end).unwrap().slice(10, 11);
+    let candles = store.load_candles("SPY", "1d", start, end).unwrap();
+    let mut noisy = candles.clone();
+    for i in 0..noisy.len() {
+        let factor = 1.0 + (i % 5) as f64 * 5e-7;
+        for x in [&mut noisy.open, &mut noisy.high, &mut noisy.low, &mut noisy.close] {
+            x[i] *= factor;
+        }
+    }
+    store.upsert_candles("SPY", "1d", &noisy).unwrap();
+    assert_eq!(status(), "match");
+    assert_eq!(ok(s.get("/api/backtests/data-check"))[old.to_string()]["status"], "changed");
+    // A revised candle inside the snapshot's range changes the fingerprint.
+    let mut revised = candles.slice(10, 11);
     revised.close[0] *= 1.01;
     store.upsert_candles("SPY", "1d", &revised).unwrap();
     assert_eq!(status(), "changed");

@@ -25,6 +25,7 @@ Defects of the previous engine. They change some results on purpose; the referen
 - **CSV import** accepts rows that end with a separator and dates written as `20240102`; both were imported as candles of 1970 without a warning. Import those files again.
 - **Crypto**: when an exchange has no candles for a range, the backup exchanges are tried and the range is not recorded as downloaded.
 - **Crypto**: Bitstamp has no weekly candles, and bars of three days were stored as weekly. A backup exchange is used and the wrong series are downloaded again.
+- **Snapshots** are no longer marked *Data updated since this capture* because Yahoo rounds the adjusted prices differently in each download: new snapshots store a second fingerprint that ignores it. `data_hash` does not change, and snapshots saved by earlier versions are still compared with it alone.
 - Restoring a backup keeps the date of the snapshots.
 - A bar without an opening price no longer spoils the trades that follow.
 
