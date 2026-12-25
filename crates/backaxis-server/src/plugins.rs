@@ -317,6 +317,10 @@ impl ExternalStrategy for Plugin {
         Ok(None)
     }
 
+    fn version(&self) -> String {
+        std::fs::read_to_string(&self.path).unwrap_or_default()
+    }
+
     fn signals(&self, df: &Frame, params: &Params, _: &StrategyCtx) -> Result<Signals> {
         self.pool.with(|h| h.signals(&self.path, df, params)).map_err(|e| match e {
             Failure::Broken(e) => e,

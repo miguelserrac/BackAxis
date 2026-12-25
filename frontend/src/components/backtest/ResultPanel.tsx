@@ -11,6 +11,7 @@ import { ConsolePanel } from "./ConsolePanel";
 import { MaeMfe } from "./MaeMfe";
 import { MetricsPanel } from "./MetricsPanel";
 import { MonteCarloPanel } from "./MonteCarloPanel";
+import { RobustnessPanel } from "./RobustnessPanel";
 import { Tearsheet } from "./Tearsheet";
 import { TradeLog } from "./TradeLog";
 
@@ -52,6 +53,8 @@ function ResultPanelBody({ tab }: { tab: BottomTabKind | "log" }) {
       return <MetricsPanel result={result} />;
     case "tearsheet":
       return <Tearsheet result={result} />;
+    case "robustness":
+      return <RobustnessPanel result={result} />;
     case "mae":
       return <MaeMfe result={result} />;
     default:

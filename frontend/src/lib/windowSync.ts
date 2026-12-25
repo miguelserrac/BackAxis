@@ -88,7 +88,7 @@ function initGlobalSync() {
 // ------------------------------------------------------------ parent ↔ pop-out
 
 /** Analysis state a workspace shares with its pop-outs (the result travels separately). */
-const SHARED_KEYS = ["config", "strategies", "settings", "profile", "runId", "running", "error", "focusTrade"] as const;
+const SHARED_KEYS = ["config", "strategies", "settings", "profile", "runId", "running", "error", "focusTrade", "robust"] as const;
 type SharedKey = (typeof SHARED_KEYS)[number];
 
 function initParentSync() {
@@ -145,6 +145,9 @@ function initParentSync() {
       case "runBacktest":
         void st.runBacktest(args[0] as never);
         break;
+      case "recordRobust":
+        st.recordRobust(args[0] as string, args[1] as never);
+        break;
       case "setFocusTrade":
         st.setFocusTrade(args[0] as number | null);
         break;
@@ -175,6 +178,7 @@ function initPanelSync() {
     setParam: (key, value) => forward("setParam", key, value),
     resetParams: () => forward("resetParams"),
     runBacktest: async (override) => forward("runBacktest", override),
+    recordRobust: (key, results) => forward("recordRobust", key, results),
     setFocusTrade: (id) => {
       useApp.setState({ focusTrade: id });
       forward("setFocusTrade", id);

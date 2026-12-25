@@ -85,6 +85,10 @@ pub trait ExternalStrategy: Send + Sync {
     /// A message when the parameters are not valid.
     fn validate(&self, params: &Params) -> Result<Option<String>>;
     fn signals(&self, df: &Frame, params: &Params, ctx: &StrategyCtx) -> Result<Signals>;
+    /// Text that changes with the rules of the strategy, to tell its versions apart.
+    fn version(&self) -> String {
+        String::new()
+    }
 }
 
 type SignalFn = fn(&Frame, &Params, &StrategyCtx) -> Signals;

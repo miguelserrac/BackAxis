@@ -57,7 +57,7 @@ const ZERO_IS_OFF: [&str; 12] = [
     "daily_loss_limit_pct",
     "max_dd_limit_pct",
 ];
-/// Characters kept of the hash of a combination.
+/// Characters kept of a hash.
 const HASH_LEN: usize = 32;
 
 /// What a counter of trials refers to.
@@ -86,6 +86,44 @@ pub struct Trial {
     pub sharpe: f64,
 }
 
+/// Fields that only choose the candles, which their hash identifies, or what is reported.
+const NOT_IN_KEY: [&str; 13] = [
+    "symbol",
+    "timeframe",
+    "start",
+    "end",
+    "params",
+    "custom_spec",
+    "refresh",
+    "label",
+    "price_adjustment",
+    "oos_mode",
+    "oos_ratio",
+    "oos_date",
+    "benchmark",
+];
+
+fn hash(v: &Value) -> String {
+    let hex: String = Sha256::digest(v.to_string()).iter().map(|b| format!("{b:02x}")).collect();
+    hex[..HASH_LEN].into()
+}
+
+/// Identifies a run by its strategy, parameters, settings, costs and data. Results with the same
+/// key can be shown together.
+pub fn run_key(strategy: &Strategy, req: &BacktestRequest, params: &Params, data_hash: &str) -> String {
+    let mut settings = req.to_json();
+    if let Some(settings) = settings.as_object_mut() {
+        settings.retain(|k, _| !NOT_IN_KEY.contains(&k.as_str()));
+    }
+    let version = match &strategy.runner {
+        Runner::Builtin(..) => Value::Null,
+        Runner::Builder(s) => json!([s.long_entry, s.long_exit, s.short_entry, s.short_exit]),
+        Runner::External(e) => json!(e.version()),
+    };
+    let params: BTreeMap<_, _> = params.iter().collect();
+    hash(&json!([settings, version, params, data_hash]))
+}
+
 /// Trading rules of a request that differ from the defaults, so rules added by later versions do
 /// not change the hash of the combinations already counted.
 pub struct Rules(BTreeMap<String, Value>);
@@ -109,9 +147,7 @@ impl Rules {
     /// Identifies the combination of these rules with some resolved parameters.
     pub fn combination(&self, params: &Params) -> String {
         let params: BTreeMap<_, _> = params.iter().collect();
-        let hash = Sha256::digest(json!([params, self.0]).to_string());
-        let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-        hex[..HASH_LEN].into()
+        hash(&json!([params, self.0]))
     }
 }
 

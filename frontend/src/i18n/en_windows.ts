@@ -31,6 +31,7 @@ export const enWindows = {
       tearsheet: "Tearsheet",
       mae: "MAE / MFE",
       montecarlo: "Monte Carlo",
+      robustness: "Robustness",
       comparison: "Strategy vs B&H",
       compare: "Compare",
       optimize: "Optimize",

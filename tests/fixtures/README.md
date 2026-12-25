@@ -43,3 +43,4 @@ against reference values.
 | --- | --- | --- |
 | 0.9.0 | `optimize`, `server/api`, `server/mcp` | `dsr`, `pbo`, and the warnings of a low deflated Sharpe ratio and of a high probability of overfitting |
 | 0.9.0 | `server/api` | `trials` in the backup, the restore and the diagnostics; `schema_version` and `schema` are 5 |
+| 0.9.0 | `backtest`, `montecarlo`, `server/api` | `run_key` in `reproducibility` |

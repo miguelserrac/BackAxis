@@ -1,4 +1,4 @@
-import { BarChart3, Blocks, CandlestickChart, Dices, FileSpreadsheet, GitCompareArrows, Grid3x3, ListOrdered, NotebookPen, PieChart, Radar, Scale, ScatterChart, type LucideIcon } from "lucide-react";
+import { BarChart3, Blocks, CandlestickChart, Dices, FileSpreadsheet, GitCompareArrows, Grid3x3, ListOrdered, NotebookPen, PieChart, Radar, Scale, ScatterChart, ShieldCheck, type LucideIcon } from "lucide-react";
 import type { View } from "../../store/app";
 
 /**
@@ -6,10 +6,10 @@ import type { View } from "../../store/app";
  * here (plus its renderer in PanelContent and its name in i18n `windows.panels`)
  * is all a new module needs to support pop-out.
  */
-export const PANEL_KINDS = ["chart", "trades", "metrics", "tearsheet", "mae", "montecarlo", "comparison", "compare", "optimize", "portfolio", "builder", "scanner", "paper"] as const;
+export const PANEL_KINDS = ["chart", "trades", "metrics", "tearsheet", "mae", "montecarlo", "robustness", "comparison", "compare", "optimize", "portfolio", "builder", "scanner", "paper"] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
 
-export type BottomTabKind = "trades" | "metrics" | "tearsheet" | "mae" | "montecarlo" | "comparison";
+export type BottomTabKind = "trades" | "metrics" | "tearsheet" | "mae" | "montecarlo" | "robustness" | "comparison";
 
 export interface PanelDef {
   icon: LucideIcon;
@@ -28,6 +28,7 @@ export const PANELS: Record<PanelKind, PanelDef> = {
   tearsheet: { icon: FileSpreadsheet, size: [1100, 760], bottomTab: "tearsheet" },
   mae: { icon: ScatterChart, size: [900, 560], bottomTab: "mae" },
   montecarlo: { icon: Dices, size: [980, 620], bottomTab: "montecarlo" },
+  robustness: { icon: ShieldCheck, size: [980, 720], bottomTab: "robustness" },
   comparison: { icon: Scale, size: [640, 520], bottomTab: "comparison" },
   compare: { icon: GitCompareArrows, size: [1280, 780], view: "compare" },
   optimize: { icon: Grid3x3, size: [1280, 800], view: "optimize" },

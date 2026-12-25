@@ -208,6 +208,25 @@ impl Default for EngineConfig {
 }
 
 impl EngineConfig {
+    /// Commission, spread and slippage multiplied by `k`. Borrow and funding stay the same.
+    pub fn with_costs(&self, k: f64) -> Self {
+        EngineConfig {
+            commission: self.commission * k,
+            commission_maker: self.commission_maker.map(|c| c * k),
+            min_commission: self.min_commission * k,
+            spread: self.spread * k,
+            slippage: self.slippage * k,
+            slippage_atr: self.slippage_atr * k,
+            ..self.clone()
+        }
+    }
+
+    /// Whether orders pay no commission, spread or slippage.
+    pub fn is_free(&self) -> bool {
+        let slippage = if self.slippage_mode == SlippageMode::Atr { self.slippage_atr } else { self.slippage };
+        [self.commission, self.maker(), self.min_commission, self.spread, slippage].iter().all(|c| *c == 0.0)
+    }
+
     pub fn maker(&self) -> f64 {
         self.commission_maker.unwrap_or(self.commission)
     }

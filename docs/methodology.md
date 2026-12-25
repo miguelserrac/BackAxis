@@ -309,6 +309,15 @@ cross the limit of a block are split between both sides.
 
 ---
 
+### 4.7 Sensitivity to costs
+
+The backtest runs again with commission (taker, maker and minimum), spread and slippage
+(percentage or ATR) multiplied by 0, 1, 2, 3 and 5. Signals, parameters and data are the
+same; borrow and funding rates are not multiplied. The result names the first of those
+multipliers whose return is not positive; the exact limit may be anywhere after the
+previous one. With position sizing or limits that depend on equity, the costs also change
+the size of later trades. A backtest without costs has nothing to multiply and says so.
+
 ## 5. Portfolio currency conversion
 
 Each component's native currency is detected from its ticker (or set by

@@ -13,8 +13,8 @@ use backaxis_engine::schemas::{
 use backaxis_engine::trials::Scope;
 use backaxis_engine::validate::{above, field, required, string, text, Bounds, Field, Ty};
 use backaxis_engine::{
-    backtest, builder, montecarlo, optimizer, portfolio, quality, sample, scanner, studies, timeframe, tr, walkforward,
-    VERSION,
+    backtest, builder, montecarlo, optimizer, portfolio, quality, sample, scanner, sensitivity, studies, timeframe, tr,
+    walkforward, VERSION,
 };
 use serde_json::{json, Map, Value};
 
@@ -104,6 +104,12 @@ pub(super) fn endpoints() -> Vec<Endpoint> {
         })
         .query(job_id())
         .body::<MonteCarloRequest>(),
+        post("/api/cost-sensitivity", |app, i| {
+            let req = i.body()?;
+            job(app, i, "costs", || sensitivity::cost_sensitivity(&*app.services, &req))
+        })
+        .query(job_id())
+        .body::<BacktestRequest>(),
         post("/api/portfolio", |app, i| {
             Ok(Reply::Json(portfolio::run_portfolio(&*app.services, &i.body::<PortfolioRequest>()?)?))
         })

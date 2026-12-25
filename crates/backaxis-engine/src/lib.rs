@@ -29,6 +29,7 @@ pub mod rng;
 pub mod sample;
 pub mod scanner;
 pub mod schemas;
+pub mod sensitivity;
 pub mod strategies;
 pub mod studies;
 pub mod timeframe;

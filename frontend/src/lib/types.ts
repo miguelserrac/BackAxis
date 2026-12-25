@@ -414,6 +414,21 @@ export interface DeflatedSharpe {
   min_track_record_years: number | null;
 }
 
+export interface CostSensitivityResult {
+  zero_costs: boolean;
+  rows: { multiplier: number; total_return_pct: number | null; sharpe: number | null; max_drawdown_pct: number | null; total_trades: number }[];
+  /** First multiplier tested without a positive return. */
+  stops_winning_at: number | null;
+  reproducibility: Reproducibility;
+  elapsed_ms: number;
+  log: LogEntry[];
+}
+
+/** Results of the robustness tests of one run, identified by its `run_key`. */
+export interface RobustResults {
+  costs?: CostSensitivityResult;
+}
+
 /** What a counter of trials refers to. */
 export type TrialScope = { symbol: string; timeframe: string; strategy: string };
 
@@ -658,6 +673,8 @@ export interface Reproducibility {
   price_adjustment: PriceAdjustment | null;
   costs: Record<string, number | string | null>;
   seed: number | null;
+  /** Same strategy, parameters, settings, costs and data. */
+  run_key?: string;
 }
 
 export type ScanSignal = "long_entry" | "short_entry" | "exit" | "none";

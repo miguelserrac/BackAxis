@@ -21,6 +21,7 @@ use crate::repro;
 use crate::schemas::{BacktestRequest, CompareRequest};
 use crate::strategies::{Params, Signals, Strategy, StrategyCtx};
 use crate::timeframe;
+use crate::trials::run_key;
 use crate::{calendar, tr};
 
 const MAX_LOGGED_EVENTS: usize = 40;
@@ -360,6 +361,31 @@ fn costs_of(req: &BacktestRequest) -> Value {
     })
 }
 
+fn engine_kind(cfg: &EngineConfig) -> &'static str {
+    if cfg.needs_event_engine() {
+        "events"
+    } else {
+        "vectorized"
+    }
+}
+
+/// What a result was computed with.
+pub fn reproducibility(prep: &Prepared, req: &BacktestRequest) -> Value {
+    let adjustment = assets::resolve_adjustment(&req.symbol, Some(&req.price_adjustment));
+    let data = repro::data_fingerprint(&prep.df, &req.symbol, &req.timeframe, adjustment);
+    let run_key = run_key(&prep.strategy, req, &prep.params, data["data_hash"].as_str().unwrap_or(""));
+    json!({
+        "app_version": crate::VERSION,
+        "engine": engine_kind(&prep.cfg),
+        "data": data,
+        "intrabar_policy": req.intrabar_policy.name(),
+        "price_adjustment": adjustment,
+        "costs": costs_of(req),
+        "seed": null,
+        "run_key": run_key,
+    })
+}
+
 pub fn run_backtest(host: &dyn Host, req: &BacktestRequest) -> Result<Value> {
     let log = RunLog::default();
     let t0 = Instant::now();
@@ -373,9 +399,8 @@ pub fn run_backtest(host: &dyn Host, req: &BacktestRequest) -> Result<Value> {
     ));
     let data_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let (df, cfg) = (&prep.df, &prep.cfg);
-    let events = cfg.needs_event_engine();
-    let kind = if events { "events" } else { "vectorized" };
-    log.info(tr!("Engine: {kind}", kind = tr!(if events { "event-driven" } else { "vectorized" })));
+    let kind = engine_kind(cfg);
+    log.info(tr!("Engine: {kind}", kind = tr!(if kind == "events" { "event-driven" } else { "vectorized" })));
     let t1 = Instant::now();
     let run = run_core(df, &prep.strategy, &prep.params, cfg, &prep.ctx, prep.ppy)?;
     let engine_ms = t1.elapsed().as_secs_f64() * 1000.0;
@@ -447,15 +472,7 @@ pub fn run_backtest(host: &dyn Host, req: &BacktestRequest) -> Result<Value> {
         "data_quality": quality,
         "data_status": log.data_status(adjustment),
         "notes": if demo { vec!["demo_data"] } else { notes_for([prep.profile.asset_class]) },
-        "reproducibility": {
-            "app_version": crate::VERSION,
-            "engine": kind,
-            "data": repro::data_fingerprint(df, &req.symbol, &req.timeframe, adjustment),
-            "intrabar_policy": req.intrabar_policy.name(),
-            "price_adjustment": adjustment,
-            "costs": costs_of(req),
-            "seed": null,
-        },
+        "reproducibility": reproducibility(&prep, req),
         "log": log.entries(),
         "timing_ms": {"data": data_ms, "engine": engine_ms},
     });

@@ -137,6 +137,7 @@ export const enPro = {
     tearsheet: "Tearsheet",
     mae: "MAE / MFE",
     montecarlo: "Monte Carlo",
+    robustness: "Robustness",
     validation: "IS / OOS",
   },
   tradesPro: {

@@ -1,4 +1,4 @@
-import { BarChart3, ChevronDown, ChevronUp, Dices, Download, Eraser, FileSpreadsheet, ListOrdered, ScatterChart, Scale, Terminal } from "lucide-react";
+import { BarChart3, ChevronDown, ChevronUp, Dices, Download, Eraser, FileSpreadsheet, ListOrdered, ScatterChart, Scale, ShieldCheck, Terminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef } from "react";
 import { useT } from "../../i18n";
@@ -60,6 +60,7 @@ export function BottomPanel() {
           { value: "tearsheet", label: t("dock.tearsheet"), icon: <FileSpreadsheet className="h-3.5 w-3.5" /> },
           { value: "mae", label: t("dock.mae"), icon: <ScatterChart className="h-3.5 w-3.5" /> },
           { value: "montecarlo", label: t("dock.montecarlo"), icon: <Dices className="h-3.5 w-3.5" /> },
+          { value: "robustness", label: t("dock.robustness"), icon: <ShieldCheck className="h-3.5 w-3.5" /> },
           { value: "comparison", label: t("bottom.vsBH"), icon: <Scale className="h-3.5 w-3.5" /> },
           { value: "log", label: t("bottom.log"), icon: <Terminal className="h-3.5 w-3.5" /> },
         ]}

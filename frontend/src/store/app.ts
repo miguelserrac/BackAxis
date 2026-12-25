@@ -19,6 +19,7 @@ import type {
   Settings,
   StrategyInfo,
   Timeframe,
+  RobustResults,
 } from "../lib/types";
 
 export type View = "backtest" | "compare" | "optimize" | "portfolio" | "builder" | "data" | "settings" | "scanner" | "paper";
@@ -235,12 +236,14 @@ interface AppState {
   engineVersion: string | null;
   result: BacktestResult | null;
   runId: number;
+  /** Robustness results by the `run_key` of the run they belong to. */
+  robust: Record<string, RobustResults>;
   running: boolean;
   error: string | null;
   sideOpen: boolean;
   bottomOpen: boolean;
   bottomHeight: number;
-  bottomTab: "trades" | "metrics" | "tearsheet" | "mae" | "montecarlo" | "comparison" | "log";
+  bottomTab: "trades" | "metrics" | "tearsheet" | "mae" | "montecarlo" | "robustness" | "comparison" | "log";
   paletteOpen: boolean;
   focusTrade: number | null;
   toasts: Toast[];
@@ -276,6 +279,7 @@ interface AppState {
   setFullscreenChart: (v: boolean) => void;
   setShortcutsOpen: (v: boolean) => void;
   setSaveDialogOpen: (v: boolean) => void;
+  recordRobust: (key: string | undefined, results: RobustResults) => void;
   runBacktest: (override?: Partial<Config>) => Promise<void>;
 }
 
@@ -362,6 +366,8 @@ export function buildRequest(config: Config, strategies: StrategyInfo[], patch?:
 }
 
 let toastId = 0;
+/** Runs whose robustness results are kept in memory. */
+const MAX_ROBUST_RUNS = 60;
 
 /** Engine risk events that count as a circuit breaker firing. */
 const BREAKER_EVENTS = new Set(["daily_loss", "dd_pause", "dd_reduce_on", "loss_streak"]);
@@ -433,6 +439,7 @@ export const useApp = create<AppState>()(
       engineVersion: null,
       result: null,
       runId: 0,
+      robust: {},
       running: false,
       error: null,
       sideOpen: true,
@@ -509,6 +516,13 @@ export const useApp = create<AppState>()(
       setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
       setSaveDialogOpen: (saveDialogOpen) => set({ saveDialogOpen }),
 
+      recordRobust: (key, results) => {
+        if (!key) return;
+        set((s) => {
+          const { [key]: current, ...others } = s.robust;
+          return { robust: { ...Object.fromEntries(Object.entries(others).slice(-MAX_ROBUST_RUNS + 1)), [key]: { ...current, ...results } } };
+        });
+      },
       runBacktest: async (override) => {
         const s = get();
         if (s.running) return;

@@ -5,6 +5,7 @@ import type {
   AssetProfile,
   BuilderCatalog,
   BuilderSpec,
+  CostSensitivityResult,
   CustomStrategy,
   IndicatorsResult,
   McpSettingsPatch,
@@ -168,6 +169,8 @@ export const api = {
       body: JSON.stringify({ base, x, y, metric, folds, train_ratio, mode }),
       timeoutMs: 1_800_000,
     }),
+  costSensitivity: (req: BacktestRequest, jobId?: string) =>
+    request<CostSensitivityResult>(withJob("/api/cost-sensitivity", jobId), { method: "POST", body: JSON.stringify(req), timeoutMs: 600_000 }),
   monteCarlo: (base: BacktestRequest, iterations: number, method: string, ruin_threshold_pct: number, jobId?: string, seed: number | null = null) =>
     request<MonteCarloResult>(withJob("/api/montecarlo", jobId), {
       method: "POST",

@@ -139,6 +139,7 @@ export const esPro: DictionaryPro = {
     tearsheet: "Tearsheet",
     mae: "MAE / MFE",
     montecarlo: "Monte Carlo",
+    robustness: "Robustez",
     validation: "IS / OOS",
   },
   tradesPro: {

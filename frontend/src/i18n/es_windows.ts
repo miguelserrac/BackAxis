@@ -33,6 +33,7 @@ export const esWindows: DictionaryWindows = {
       tearsheet: "Tearsheet",
       mae: "MAE / MFE",
       montecarlo: "Monte Carlo",
+      robustness: "Robustez",
       comparison: "Estrategia vs B&H",
       compare: "Comparar",
       optimize: "Optimizar",

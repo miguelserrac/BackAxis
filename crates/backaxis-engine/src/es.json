@@ -119,5 +119,8 @@
   "Python plugins need Python 3 with pandas and numpy. Install Python from python.org, run \"python -m pip install pandas numpy\" and press Reload.": "Los plugins de Python necesitan Python 3 con pandas y numpy. Instala Python desde python.org, ejecuta \"python -m pip install pandas numpy\" y pulsa Recargar.",
   "Python {version} was found, but it does not have pandas and numpy. Run \"{command} -m pip install pandas numpy\" and press Reload.": "Se ha encontrado Python {version}, pero no tiene pandas y numpy. Ejecuta \"{command} -m pip install pandas numpy\" y pulsa Recargar.",
   "The trial counter could not be read: {error}": "No se ha podido leer el contador de intentos: {error}",
-  "The trial counter could not be updated: {error}": "No se ha podido actualizar el contador de intentos: {error}"
+  "The trial counter could not be updated: {error}": "No se ha podido actualizar el contador de intentos: {error}",
+  "The costs are zero: there is nothing to multiply": "Los costes son cero: no hay nada que multiplicar",
+  "Cost sensitivity: {strategy} stops making money with costs ×{k}": "Sensibilidad a costes: {strategy} deja de ganar con los costes ×{k}",
+  "Cost sensitivity: {strategy} still makes money with costs ×{k}": "Sensibilidad a costes: {strategy} sigue ganando con los costes ×{k}"
 }
