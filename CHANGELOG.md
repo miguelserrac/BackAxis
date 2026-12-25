@@ -5,7 +5,7 @@ All notable changes to BackAxis are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.0] - Unreleased
+## [0.8.0] - 2026-12-25
 
 ### Changed
 - **The engine is now written in Rust** and runs inside the application. There is no background process, PyInstaller bundle or Python in the installer. Trades, metrics, `data_hash` and Monte Carlo paths match the Python engine, and the HTTP API, the MCP tools, the database and the backup files are the same.
